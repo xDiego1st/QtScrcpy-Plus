@@ -10,8 +10,8 @@
 /server/gradlew.bat
 /server/local.properties
 /build/
-build-*
-build_*
+build-*/
+build_*/
 /ci/build_temp
 /ci/mac/publish*
 /dist/
