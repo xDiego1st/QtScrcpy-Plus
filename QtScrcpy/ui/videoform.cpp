@@ -1011,6 +1011,7 @@ void VideoForm::mouseMoveEvent(QMouseEvent *event)
 
 void VideoForm::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    Recoil::RecoilEngine::instance().notifyMouseButton(event->button(), true);
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     QWidget *vw = videoWidget();
     if (!m_cursorGrabbed && event->button() == Qt::LeftButton && vw && !vw->geometry().contains(event->pos())) {

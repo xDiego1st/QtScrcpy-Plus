@@ -33,6 +33,9 @@ public:
     bool isDryRun() const { return m_dryRun; }
     void setDryRun(bool dryRun);
 
+    QString backendMode() const { return m_backendMode; }
+    void setBackendMode(const QString &mode);
+
     bool showMiniHud() const { return m_showMiniHud; }
     void setShowMiniHud(bool show);
 
@@ -72,6 +75,7 @@ private slots:
 
 private:
     explicit RecoilEngine(QObject *parent = nullptr);
+    ~RecoilEngine() override;
 
     void pollGlobalInputs(qint64 nowNs);
     bool isPhysicalButtonDown(const QString &button) const;
@@ -92,10 +96,13 @@ private:
 
     bool m_armed = false;
     bool m_dryRun = false;
+    QString m_backendMode = QStringLiteral("auto"); // auto | direct_touch | macos_quartz | dry_run
     bool m_showMiniHud = true;
     double m_globalSens = 1.0;
     QString m_scope = QStringLiteral("1x");
     bool m_virtualFire = false;
+    bool m_adsToggled = false;
+    qint64 m_rmbPressStartNs = 0;
 
     // Input button & key state tracked from VideoForm events (universal all buttons/keys)
     QSet<int> m_vfMouseButtons;

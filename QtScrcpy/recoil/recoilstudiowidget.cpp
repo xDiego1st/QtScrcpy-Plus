@@ -1,6 +1,9 @@
 #include "recoilstudiowidget.h"
 #include "recoilengine.h"
 #include "spraycanvaswidget.h"
+#ifdef Q_OS_MACOS
+#include "macosrecoilbackend.h"
+#endif
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -37,7 +40,11 @@ RecoilStudioWidget::RecoilStudioWidget(QWidget *parent)
     const auto &cfg = m_store.config();
     eng.setGlobalSens(cfg.settings.globalSens);
     eng.setActiveScope(cfg.settings.activeScope);
-    eng.setDryRun(cfg.settings.dryRun);
+    if (cfg.settings.dryRun) {
+        eng.setBackendMode(QStringLiteral("dry_run"));
+    } else {
+        eng.setBackendMode(cfg.settings.backend);
+    }
     eng.setShowMiniHud(cfg.settings.showMiniHud);
     eng.setHotkeys(cfg.settings.hotkeys);
     syncPresetHotkeysToEngine();
@@ -127,13 +134,22 @@ void RecoilStudioWidget::buildUi()
     topLayout->addWidget(m_globalSensSpin);
 
     m_injectModeBox = new QComboBox(topBar);
-    m_injectModeBox->addItem(QStringLiteral("Direct Touch (0-Latency)"), false);
-    m_injectModeBox->addItem(QStringLiteral("Dry-Run Simulation"), true);
-    m_injectModeBox->setCurrentIndex(m_store.config().settings.dryRun ? 1 : 0);
-    connect(m_injectModeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
-        const bool dry = (idx == 1);
-        RecoilEngine::instance().setDryRun(dry);
-        m_store.config().settings.dryRun = dry;
+    m_injectModeBox->addItem(QStringLiteral("Auto Hybrid (Direct Touch + macOS Quartz)"), QStringLiteral("auto"));
+    m_injectModeBox->addItem(QStringLiteral("Direct Touch Only (0-Latency Mode ~)"), QStringLiteral("direct_touch"));
+    m_injectModeBox->addItem(QStringLiteral("macOS Quartz Cursor (nrtui Classic)"), QStringLiteral("macos_quartz"));
+    m_injectModeBox->addItem(QStringLiteral("Dry-Run Simulation"), QStringLiteral("dry_run"));
+    {
+        const QString initMode = m_store.config().settings.dryRun
+            ? QStringLiteral("dry_run")
+            : m_store.config().settings.backend;
+        const int modeIdx = m_injectModeBox->findData(initMode);
+        m_injectModeBox->setCurrentIndex(modeIdx >= 0 ? modeIdx : 0);
+    }
+    connect(m_injectModeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        const QString mode = m_injectModeBox->currentData().toString();
+        RecoilEngine::instance().setBackendMode(mode);
+        m_store.config().settings.backend = (mode == QStringLiteral("dry_run")) ? QStringLiteral("auto") : mode;
+        m_store.config().settings.dryRun = (mode == QStringLiteral("dry_run"));
         m_store.save();
         updateArmAndScopeBadges();
     });
@@ -147,6 +163,28 @@ void RecoilStudioWidget::buildUi()
         m_store.save();
     });
     topLayout->addWidget(m_miniHudCheck);
+#ifdef Q_OS_MACOS
+    m_macPermBtn = new QPushButton(topBar);
+    m_macPermBtn->setProperty("btnRole", "chip");
+    m_macPermBtn->setToolTip(QStringLiteral(
+        "Direct Touch (mode ~) bekerja tanpa izin tambahan.\n"
+        "Untuk mode macOS Quartz Cursor & Global Hotkey di luar aplikasi, izinkan QtScrcpy Plus di Privacy & Security -> Accessibility / Input Monitoring."));
+    auto refreshPermBtn = [this]() {
+        if (!m_macPermBtn) return;
+        const bool ok = MacOSRecoilBackend::instance().canPostEvents();
+        m_macPermBtn->setText(ok ? QStringLiteral("✓ Quartz OK") : QStringLiteral("🔓 Izin macOS"));
+        m_macPermBtn->setProperty("btnRole", ok ? "success" : "chip");
+        m_macPermBtn->style()->unpolish(m_macPermBtn);
+        m_macPermBtn->style()->polish(m_macPermBtn);
+    };
+    refreshPermBtn();
+    connect(m_macPermBtn, &QPushButton::clicked, this, [this, refreshPermBtn]() {
+        MacOSRecoilBackend::instance().requestPermissions();
+        refreshPermBtn();
+        emit statusLogRequested(QStringLiteral("[NRTUI] Membuka pengaturan Privacy macOS (Accessibility / Input Monitoring) untuk mode Quartz Cursor & Global Hotkey."));
+    });
+    topLayout->addWidget(m_macPermBtn);
+#endif
     topLayout->addStretch();
 
     m_popOutBtn = new QPushButton(QStringLiteral("⧉ Pop-Out"), topBar);
@@ -328,8 +366,9 @@ void RecoilStudioWidget::buildUi()
     tuneGrid->addLayout(metaRow, 0, 0, 1, 4);
 
     m_triggerModeBox = new QComboBox(tuneBox);
-    m_triggerModeBox->addItem(QStringLiteral("ADS + Fire (RMB + LMB)"), QStringLiteral("lmb_ads"));
-    m_triggerModeBox->addItem(QStringLiteral("Left Click Only (LMB)"), QStringLiteral("lmb"));
+    m_triggerModeBox->addItem(QStringLiteral("Fire / Left Click (LMB — Mobile Tap-ADS & Hipfire)"), QStringLiteral("lmb"));
+    m_triggerModeBox->addItem(QStringLiteral("Smart ADS + Fire (Tap/Hold RMB + LMB)"), QStringLiteral("lmb_ads_smart"));
+    m_triggerModeBox->addItem(QStringLiteral("Hold RMB + LMB (PC Hold-ADS)"), QStringLiteral("lmb_ads"));
     m_triggerModeBox->addItem(QStringLiteral("Right Click Only (RMB)"), QStringLiteral("rmb"));
     m_triggerModeBox->addItem(QStringLiteral("Middle Click (MMB)"), QStringLiteral("mmb"));
     m_triggerModeBox->addItem(QStringLiteral("Side Button 4 (MB4)"), QStringLiteral("mb4"));
@@ -348,9 +387,13 @@ void RecoilStudioWidget::buildUi()
     m_presetHotkeyBtn->setValue(QStringLiteral("NONE"));
     m_presetHotkeyBtn->setMinimumWidth(84);
     connect(m_presetHotkeyBtn, &UniversalInput::KeyCaptureButton::valueChanged, this, [this]() {
+        const QString v = m_presetHotkeyBtn->value();
+        if (v.compare(QStringLiteral("LMB"), Qt::CaseInsensitive) == 0
+            || v.compare(QStringLiteral("RMB"), Qt::CaseInsensitive) == 0) {
+            m_presetHotkeyBtn->setValue(QStringLiteral("NONE"));
+            emit statusLogRequested(QStringLiteral("[NRTUI] LMB & RMB dicadangkan untuk Tembak/ADS — gunakan tombol lain (mis. F2–F6, MB4, MB5, 1–5) untuk Preset Switch Hotkey."));
+        }
         onParamEdited();
-        RecoilPreset p = readPresetFromEditor();
-        m_store.savePreset(p);
         syncPresetHotkeysToEngine();
     });
 
@@ -733,6 +776,7 @@ void RecoilStudioWidget::onParamEdited()
     if (m_updatingUi) return;
     const RecoilPreset p = readPresetFromEditor();
     m_hzBadgeLbl->setText(QStringLiteral("%1 Hz").arg(qRound(p.frequencyHz())));
+    m_store.savePreset(p);
     pushEditorToEngine();
     refreshPredictedCanvas();
 }
@@ -740,6 +784,8 @@ void RecoilStudioWidget::onParamEdited()
 void RecoilStudioWidget::onStageTableChanged()
 {
     if (m_updatingUi) return;
+    const RecoilPreset p = readPresetFromEditor();
+    m_store.savePreset(p);
     pushEditorToEngine();
     refreshPredictedCanvas();
 }

@@ -272,6 +272,7 @@ void Config::setUserBootConfig(const UserBootConfig &config)
     m_userData->setValue("VdDestroyContent", config.vdDestroyContent);
     m_userData->setValue("KeepActive", config.keepActive);
     m_userData->setValue("StartApp", config.startApp);
+    m_userData->setValue("GameScript", config.gameScript);
     m_userData->endGroup();
     m_userData->sync();
 }
@@ -318,6 +319,7 @@ UserBootConfig Config::getUserBootConfig()
     config.vdDestroyContent = m_userData->value("VdDestroyContent", true).toBool();
     config.keepActive = m_userData->value("KeepActive", false).toBool();
     config.startApp = m_userData->value("StartApp", "").toString();
+    config.gameScript = m_userData->value("GameScript", "gameforpeace.json").toString();
     m_userData->endGroup();
     return config;
 }

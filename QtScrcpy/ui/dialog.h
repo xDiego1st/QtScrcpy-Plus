@@ -7,6 +7,7 @@
 #include <QMenu>
 #include <QSystemTrayIcon>
 #include <QListWidget>
+#include <QSet>
 #include <QTimer>
 
 
@@ -147,6 +148,7 @@ private:
     void deleteSelectedKeymapNode();
     void startRemoteKeyCaptureForPhone();
     void stopRemoteKeyCaptureForPhone();
+    QPointer<qsc::IDevice> findActiveGameDevice() const;
 
 protected:
     void closeEvent(QCloseEvent *event);
@@ -224,6 +226,7 @@ private:
     QString m_companionVerText;
 
     // Universal Keymap Button Manager & Remote Live Capture
+    QSet<QString> m_connectedSerials;
     QTableWidget *m_keymapNodesTable = nullptr;
     QLineEdit *m_kmNodeCommentEdit = nullptr;
     QComboBox *m_kmNodeTypeBox = nullptr;

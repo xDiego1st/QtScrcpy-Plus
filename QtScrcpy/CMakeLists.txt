@@ -215,6 +215,12 @@ set(QC_RECOIL_SOURCES
     recoil/recoilstudiowidget.h
     recoil/recoilstudiowidget.cpp
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    set(QC_RECOIL_SOURCES ${QC_RECOIL_SOURCES}
+        recoil/macosrecoilbackend.h
+        recoil/macosrecoilbackend.mm
+    )
+endif()
 source_group(recoil FILES ${QC_RECOIL_SOURCES})
 
 # companion (Smart APK Auto-Installer & Native USB Overlay Sync Bridge)
@@ -410,6 +416,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
 
     # mac framework
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework AppKit")
+    target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreGraphics")
+    target_link_libraries(${PROJECT_NAME} PRIVATE "-framework ApplicationServices")
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework Metal")
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreVideo")
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework QuartzCore")

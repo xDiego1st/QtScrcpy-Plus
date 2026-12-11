@@ -71,6 +71,7 @@ private:
     QDoubleSpinBox *m_globalSensSpin = nullptr;
     QComboBox *m_injectModeBox = nullptr;
     QCheckBox *m_miniHudCheck = nullptr;
+    QPushButton *m_macPermBtn = nullptr;
     QPushButton *m_popOutBtn = nullptr;
 
     // Left armory

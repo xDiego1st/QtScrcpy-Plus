@@ -1,4 +1,4 @@
-﻿#ifndef CONFIG_H
+#ifndef CONFIG_H
 #define CONFIG_H
 
 #include <QObject>
@@ -42,6 +42,7 @@ struct UserBootConfig
     bool vdDestroyContent = true;
     bool keepActive = false;
     QString startApp;
+    QString gameScript = "gameforpeace.json";
 };
 
 class QSettings;

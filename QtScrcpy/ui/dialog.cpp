@@ -57,6 +57,9 @@
 #include "../recoil/recoilengine.h"
 #include "../recoil/recoilstudiowidget.h"
 #include "../recoil/universalkey.h"
+#ifdef Q_OS_MACOS
+#include "../recoil/macosrecoilbackend.h"
+#endif
 #include "../companion/adbhelper.h"
 #include "../companion/companioninstaller.h"
 #include "../companion/overlaysyncbridge.h"
@@ -113,6 +116,13 @@ void initializeKeyMapDirectory()
     const QDir defaultDir(getDefaultKeyMapPath());
     const QDir userDir(getKeyMapPath());
     if (!defaultDir.exists() || !userDir.exists()) {
+        return;
+    }
+
+    // Only seed default templates when the user keymap directory has ZERO *.json files,
+    // so deleted/unused templates are never forced back over the user's own config.
+    const QFileInfoList existing = userDir.entryInfoList(QStringList() << "*.json", QDir::Files);
+    if (!existing.isEmpty()) {
         return;
     }
 
@@ -267,6 +277,9 @@ Dialog::~Dialog()
         QObject::disconnect(m_companionInstaller, nullptr, this, nullptr);
     }
     QObject::disconnect(&Recoil::RecoilEngine::instance(), nullptr, this, nullptr);
+#ifdef Q_OS_MACOS
+    Recoil::MacOSRecoilBackend::instance().shutdown();
+#endif
     delete m_appMenuBar;
     m_appMenuBar = nullptr;
     m_doctorAdbBadge = nullptr;
@@ -486,6 +499,13 @@ void Dialog::initUI()
         }
         if (m_overlayBridge && m_overlayBridge->isConnected()) {
             m_overlayBridge->pushActiveKeymapNow();
+        }
+        if (!kmName.trimmed().isEmpty()) {
+            UserBootConfig bootCfg = Config::getInstance().getUserBootConfig();
+            if (bootCfg.gameScript != kmName.trimmed()) {
+                bootCfg.gameScript = kmName.trimmed();
+                Config::getInstance().setUserBootConfig(bootCfg);
+            }
         }
     });
     if (m_recoilStudio && !ui->gameBox->currentText().isEmpty()) {
@@ -783,6 +803,15 @@ void Dialog::updateBootConfig(bool toView)
             m_startAppBox->setEditText(config.startApp);
             updateAdvancedDisplayUi();
         }
+        if (ui->gameBox && ui->gameBox->count() > 0) {
+            int kmIdx = !config.gameScript.isEmpty() ? ui->gameBox->findText(config.gameScript) : -1;
+            if (kmIdx < 0) {
+                kmIdx = ui->gameBox->findText(QStringLiteral("gameforpeace.json"));
+            }
+            if (kmIdx >= 0) {
+                ui->gameBox->setCurrentIndex(kmIdx);
+            }
+        }
         updateVideoSourceUi();
     } else {
         UserBootConfig config = Config::getInstance().getUserBootConfig();
@@ -829,6 +858,9 @@ void Dialog::updateBootConfig(bool toView)
             if (config.startApp.isEmpty()) {
                 config.startApp = m_startAppBox->currentText().trimmed();
             }
+        }
+        if (ui->gameBox && !ui->gameBox->currentText().trimmed().isEmpty()) {
+            config.gameScript = ui->gameBox->currentText().trimmed();
         }
 
         // 保存当前IP到历史记录
@@ -1399,6 +1431,7 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
     if (!success) {
         return;
     }
+    m_connectedSerials.insert(serial);
     auto videoForm = new VideoForm(ui->framelessCheck->isChecked(), Config::getInstance().getSkin(), ui->showToolbar->isChecked(), ui->decodeModeBox->currentIndex());
     videoForm->setSerial(serial);
 
@@ -1452,6 +1485,7 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
 
 void Dialog::onDeviceDisconnected(QString serial)
 {
+    m_connectedSerials.remove(serial);
     if (m_overlayBridge && m_overlayBridge->activeSerial() == serial) {
         m_overlayBridge->stopSession();
     }
@@ -1517,23 +1551,51 @@ void Dialog::on_stopAllServerBtn_clicked()
 
 void Dialog::on_refreshGameScriptBtn_clicked()
 {
+    QString preferred = ui->gameBox->currentText().trimmed();
+    if (preferred.isEmpty()) {
+        preferred = Config::getInstance().getUserBootConfig().gameScript.trimmed();
+    }
+    if (preferred.isEmpty()) {
+        preferred = QStringLiteral("gameforpeace.json");
+    }
+
+    ui->gameBox->blockSignals(true);
     ui->gameBox->clear();
     initializeKeyMapDirectory();
     const QDir userDir(getKeyMapPath());
     const QDir defaultDir(getDefaultKeyMapPath());
     if (!userDir.exists() && !defaultDir.exists()) {
+        ui->gameBox->blockSignals(false);
         outLog("keymap directory not find", true);
         return;
     }
+
+    QFileInfoList list = userDir.entryInfoList(QStringList() << "*.json", QDir::Files | QDir::NoSymLinks);
+    if (list.isEmpty() && defaultDir.exists()) {
+        list = defaultDir.entryInfoList(QStringList() << "*.json", QDir::Files | QDir::NoSymLinks);
+    }
+
     QSet<QString> fileNames;
-    const QList<QDir> directories {userDir, defaultDir};
-    for (const QDir &dir : directories) {
-        const QFileInfoList list = dir.entryInfoList(QStringList() << "*.json", QDir::Files | QDir::NoSymLinks);
-        for (const QFileInfo &fileInfo : list) {
-            if (!fileNames.contains(fileInfo.fileName())) {
-                fileNames.insert(fileInfo.fileName());
-                ui->gameBox->addItem(fileInfo.fileName());
-            }
+    for (const QFileInfo &fileInfo : list) {
+        if (!fileNames.contains(fileInfo.fileName())) {
+            fileNames.insert(fileInfo.fileName());
+            ui->gameBox->addItem(fileInfo.fileName());
+        }
+    }
+
+    int targetIdx = ui->gameBox->findText(preferred);
+    if (targetIdx < 0) {
+        targetIdx = ui->gameBox->findText(QStringLiteral("gameforpeace.json"));
+    }
+    if (targetIdx >= 0) {
+        ui->gameBox->setCurrentIndex(targetIdx);
+    }
+    ui->gameBox->blockSignals(false);
+
+    if (!ui->gameBox->currentText().isEmpty()) {
+        loadKeymapTuningFromJson();
+        if (m_recoilStudio) {
+            m_recoilStudio->onActiveKeymapChanged(ui->gameBox->currentText());
         }
     }
 }
@@ -2820,6 +2882,26 @@ void Dialog::triggerPhoneOverlayEdit()
     }
 }
 
+QPointer<qsc::IDevice> Dialog::findActiveGameDevice() const
+{
+    if (ui && ui->serialBox) {
+        const QString curSerial = ui->serialBox->currentText().trimmed();
+        if (!curSerial.isEmpty()) {
+            auto dev = qsc::IDeviceManage::getInstance().getDevice(curSerial);
+            if (dev && dev->isCurrentCustomKeymap()) {
+                return dev;
+            }
+        }
+    }
+    for (const QString &serial : m_connectedSerials) {
+        auto dev = qsc::IDeviceManage::getInstance().getDevice(serial);
+        if (dev && dev->isCurrentCustomKeymap()) {
+            return dev;
+        }
+    }
+    return nullptr;
+}
+
 void Dialog::setupRecoilAndCompanionIntegration()
 {
     m_companionInstaller = new Companion::CompanionInstaller(this);
@@ -2832,26 +2914,39 @@ void Dialog::setupRecoilAndCompanionIntegration()
                 &Dialog::toggleNrtuiPopOut);
     }
 
-    // Wire native in-process zero-latency recoil delta dispatcher directly into InputConvertGame
+    // Wire Hybrid Recoil Dispatcher:
+    // 1. Direct 0-latency Touch-Delta into InputConvertGame whenever an Android device is in ~ FPS mode
+    // 2. Native macOS Quartz CGEvent cursor/delta fallback (nrtui classic) outside ~ mode or in macos_quartz mode
     auto &recoilEng = Recoil::RecoilEngine::instance();
     connect(&recoilEng, &Recoil::RecoilEngine::openStudioRequested, this, &Dialog::openNrtuiStudio);
     recoilEng.setDeltaDispatcher([this](double dx, double dy) {
-        const QString serial = ui->serialBox->currentText().trimmed();
-        auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
-        if (!device || !device->isCurrentCustomKeymap()) return;
-        QSize frameSz(1280, 720);
-        QSize showSz(880, 400);
-        if (auto *vf = static_cast<VideoForm *>(device->getUserData())) {
-            if (vf->frameSize().isValid()) frameSz = vf->frameSize();
-            const QRect rc = vf->videoContentGlobalRect();
-            if (rc.isValid()) showSz = rc.size();
+        const QString mode = Recoil::RecoilEngine::instance().backendMode();
+        if (mode == QStringLiteral("auto") || mode == QStringLiteral("direct_touch")) {
+            auto device = findActiveGameDevice();
+            if (device) {
+                QSize frameSz(1280, 720);
+                QSize showSz(880, 400);
+                if (auto *vf = static_cast<VideoForm *>(device->getUserData())) {
+                    if (vf->frameSize().isValid()) frameSz = vf->frameSize();
+                    const QRect rc = vf->videoContentGlobalRect();
+                    if (rc.isValid()) showSz = rc.size();
+                }
+                device->injectRecoilDelta(dx, dy, frameSz, showSz);
+                return;
+            }
+            if (mode == QStringLiteral("direct_touch")) {
+                return;
+            }
         }
-        device->injectRecoilDelta(dx, dy, frameSz, showSz);
+#ifdef Q_OS_MACOS
+        if (mode == QStringLiteral("auto") || mode == QStringLiteral("macos_quartz")) {
+            const bool lmbDown = Recoil::RecoilEngine::instance().snapshot().lmbDown;
+            Recoil::MacOSRecoilBackend::instance().moveCursorRelativeFloat(dx, dy, lmbDown);
+        }
+#endif
     });
     recoilEng.setGameModeQuery([this]() -> bool {
-        const QString serial = ui->serialBox->currentText().trimmed();
-        auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
-        return device && device->isCurrentCustomKeymap();
+        return !findActiveGameDevice().isNull();
     });
 
     auto syncRecoilHudAndPhone = [this]() {

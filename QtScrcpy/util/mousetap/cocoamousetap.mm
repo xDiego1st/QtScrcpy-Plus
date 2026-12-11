@@ -33,10 +33,12 @@ static inline void repinCursorIfDrifted(MouseEventTapData *data, CGPoint loc, do
 
 static inline bool isGameplayCmdShieldKey(unsigned short kc)
 {
-    // Shield all standard gameplay keys (A-Z, 0-9, punctuation, space, tab, arrows, F1-F12)
+    // Keep macOS Cmd+Tab (48) app switcher and Cmd+Q (12) quit working normally
+    if (kc == 48 || kc == 12) {
+        return false;
+    }
+    // Shield other gameplay keys (A-Z, 0-9, punctuation, space, arrows, F1-F12)
     // from macOS Cmd+Key shortcuts (Cmd+H Hide, Cmd+M Minimize, Cmd+W Close, etc.)
-    // while keeping Cmd+Q (12) only when user explicitly isn't in FPS lock or keeping all safe:
-    // Actually allow Cmd+Q (12)? Wait: Q is Lean-Left in PUBG/FPS! Shield Q too so Cmd+Q never quits mid-fight.
     if (kc <= 53) { // All ANSI letters, numbers, symbols, Space(49), Backtick(50), Delete(51), Esc(53)
         return true;
     }

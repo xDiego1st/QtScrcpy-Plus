@@ -6,6 +6,7 @@
 
 #ifdef Q_OS_MACOS
 #include <CoreGraphics/CoreGraphics.h>
+#include "macosrecoilbackend.h"
 #endif
 
 namespace Recoil {
@@ -42,6 +43,17 @@ RecoilEngine::RecoilEngine(QObject *parent)
     m_uiEmitTimer.setInterval(33); // 30Hz smooth HUD telemetry updates
     connect(&m_uiEmitTimer, &QTimer::timeout, this, &RecoilEngine::onTelemetryEmit);
     m_uiEmitTimer.start();
+
+#ifdef Q_OS_MACOS
+    MacOSRecoilBackend::instance().installEventMonitors();
+#endif
+}
+
+RecoilEngine::~RecoilEngine()
+{
+#ifdef Q_OS_MACOS
+    MacOSRecoilBackend::instance().shutdown();
+#endif
 }
 
 void RecoilEngine::setDeltaDispatcher(DeltaDispatchFn fn)
@@ -77,6 +89,27 @@ void RecoilEngine::setDryRun(bool dryRun)
 {
     if (m_dryRun == dryRun) return;
     m_dryRun = dryRun;
+    if (dryRun) {
+        m_backendMode = QStringLiteral("dry_run");
+    } else if (m_backendMode == QStringLiteral("dry_run")) {
+        m_backendMode = QStringLiteral("auto");
+    }
+    emit hudStateChanged();
+    emit telemetryUpdated(snapshot());
+}
+
+void RecoilEngine::setBackendMode(const QString &mode)
+{
+    const QString m = mode.trimmed().toLower();
+    QString normalized = QStringLiteral("auto");
+    if (m == QStringLiteral("direct_touch") || m == QStringLiteral("macos_quartz")
+        || m == QStringLiteral("dry_run") || m == QStringLiteral("auto")) {
+        normalized = m;
+    }
+    const bool dry = (normalized == QStringLiteral("dry_run"));
+    if (m_backendMode == normalized && m_dryRun == dry) return;
+    m_backendMode = normalized;
+    m_dryRun = dry;
     emit hudStateChanged();
     emit telemetryUpdated(snapshot());
 }
@@ -266,7 +299,7 @@ bool RecoilEngine::isPhysicalButtonDown(const QString &button) const
 #ifdef Q_OS_MACOS
     const int mbIdx = UniversalInput::macMouseButtonIndexFromToken(button);
     if (mbIdx >= 0) {
-        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, static_cast<CGMouseButton>(mbIdx));
+        return MacOSRecoilBackend::instance().isMouseButtonDown(mbIdx);
     }
 #endif
     return false;
@@ -299,8 +332,7 @@ bool RecoilEngine::isShiftDown() const
 {
     if (m_vfPressedKeys.contains(Qt::Key_Shift)) return true;
 #ifdef Q_OS_MACOS
-    return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 56)
-        || CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 60);
+    return MacOSRecoilBackend::instance().isShiftDown();
 #else
     return false;
 #endif
@@ -312,6 +344,7 @@ bool RecoilEngine::isTriggerActive(bool lmb, bool rmb) const
     const QString &m = m_preset.triggerMode;
     if (m == QStringLiteral("always")) return true;
     if (m == QStringLiteral("lmb_ads")) return rmb && lmb;
+    if (m == QStringLiteral("lmb_ads_smart")) return lmb && (rmb || m_adsToggled);
     if (m == QStringLiteral("rmb")) return rmb;
     if (m == QStringLiteral("mmb")) return isPhysicalButtonDown(QStringLiteral("MMB"));
     if (m == QStringLiteral("mb4")) return isPhysicalButtonDown(QStringLiteral("MB4"));
@@ -320,7 +353,7 @@ bool RecoilEngine::isTriggerActive(bool lmb, bool rmb) const
         return isPhysicalHotkeyDown(m.mid(7));
     }
     if (m.startsWith(QStringLiteral("ads_custom:"))) {
-        return rmb && isPhysicalHotkeyDown(m.mid(11));
+        return (rmb || m_adsToggled) && isPhysicalHotkeyDown(m.mid(11));
     }
     return lmb;
 }
@@ -389,25 +422,43 @@ void RecoilEngine::onTick()
 
     const bool lmb = isPhysicalButtonDown(QStringLiteral("left"));
     const bool rmb = isPhysicalButtonDown(QStringLiteral("right"));
+
+    // Smart Mobile ADS tracking: short tap on RMB toggles ADS on/off; long hold (>240ms) acts as Hold-ADS
+    if (rmb && !m_lastRmb) {
+        m_rmbPressStartNs = nowNs;
+        m_adsToggled = !m_adsToggled;
+    } else if (!rmb && m_lastRmb) {
+        if ((nowNs - m_rmbPressStartNs) > 240000000LL) {
+            m_adsToggled = false;
+        }
+    }
+
     m_lastLmb = lmb;
     m_lastRmb = rmb;
 
     if (!m_armed) {
         if (m_firing) {
             m_firing = false;
+#ifdef Q_OS_MACOS
+            MacOSRecoilBackend::instance().resetAccumulator();
+#endif
             emit hudStateChanged();
         }
         return;
     }
 
-    const bool inGame = m_virtualFire || m_dryRun || (!m_gameModeQuery || m_gameModeQuery());
-    const bool trig = inGame && isTriggerActive(lmb, rmb);
+    // Never block FIRING transition on game-mode query so Hybrid (Direct Touch + macOS Quartz)
+    // and live visualizer always respond immediately when ARMED + trigger is held.
+    const bool trig = isTriggerActive(lmb, rmb);
 
     if (!trig) {
         if (m_firing) {
             m_firing = false;
             m_accX = 0.0;
             m_accY = 0.0;
+#ifdef Q_OS_MACOS
+            MacOSRecoilBackend::instance().resetAccumulator();
+#endif
             emit hudStateChanged();
         }
         return;
@@ -477,7 +528,7 @@ void RecoilEngine::onTick()
     }
     m_liveTrail.push_back(QPointF(m_totalPulledX, m_totalPulledY));
 
-    if (!m_dryRun && !m_virtualFire && m_dispatcher) {
+    if (!m_dryRun && m_backendMode != QStringLiteral("dry_run") && !m_virtualFire && m_dispatcher) {
         m_dispatcher(emitDx, emitDy);
     }
 }

@@ -62,9 +62,9 @@ QMap<QString, RecoilPreset> RecoilConfigStore::defaultPresets()
         RecoilPreset p;
         p.name = QStringLiteral("default");
         p.category = QStringLiteral("General");
-        p.description = QStringLiteral("Balanced universal baseline (ADS + Fire)");
+        p.description = QStringLiteral("Balanced universal baseline (Fire LMB — Mobile Tap-ADS & Hipfire)");
         p.favorite = true;
-        p.triggerMode = QStringLiteral("lmb_ads");
+        p.triggerMode = QStringLiteral("lmb");
         p.offsetY = 2.5;
         p.offsetX = 0.0;
         p.delaySec = 0.0;
@@ -132,7 +132,7 @@ QMap<QString, RecoilPreset> RecoilConfigStore::defaultPresets()
         p.category = QStringLiteral("Mobile");
         p.description = QStringLiteral("Tuned for direct 0-latency Android touch compensation");
         p.favorite = true;
-        p.triggerMode = QStringLiteral("lmb_ads");
+        p.triggerMode = QStringLiteral("lmb");
         p.offsetY = 3.5;
         p.offsetX = 0.0;
         p.delaySec = 0.01;
@@ -295,7 +295,13 @@ bool RecoilConfigStore::load()
         const QJsonObject po = root.value(QStringLiteral("presets")).toObject();
         for (auto it = po.begin(); it != po.end(); ++it) {
             if (it.value().isObject()) {
-                m_config.presets.insert(it.key(), presetFromJson(it.key(), it.value().toObject()));
+                RecoilPreset loaded = presetFromJson(it.key(), it.value().toObject());
+                // LMB/RMB are primary fire/aim buttons — never let them hijack preset switching
+                if (loaded.hotkey.compare(QStringLiteral("LMB"), Qt::CaseInsensitive) == 0
+                    || loaded.hotkey.compare(QStringLiteral("RMB"), Qt::CaseInsensitive) == 0) {
+                    loaded.hotkey.clear();
+                }
+                m_config.presets.insert(it.key(), loaded);
             }
         }
         const QJsonObject links = root.value(QStringLiteral("keymap_links")).toObject();
