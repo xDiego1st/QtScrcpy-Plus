@@ -22,7 +22,9 @@
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenuBar>
 #include <QPixmap>
+#include <QStyle>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -215,6 +217,13 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     m_hideIcon = new QSystemTrayIcon(this);
     m_hideIcon->setIcon(QIcon(":/image/tray/logo.png"));
     m_menu = new QMenu(this);
+    QAction *trayNrtuiOpen = m_menu->addAction(QStringLiteral("⚡ Buka NRTUI (No-Recoil Studio)"));
+    connect(trayNrtuiOpen, &QAction::triggered, this, [this]() { openNrtuiStudio(false); });
+    QAction *trayNrtuiPop = m_menu->addAction(QStringLiteral("⧉ Pop-Out Jendela NRTUI"));
+    connect(trayNrtuiPop, &QAction::triggered, this, [this]() { openNrtuiStudio(true); });
+    QAction *trayNrtuiArm = m_menu->addAction(QStringLiteral("⚡ Arm / Disarm NRTUI (F1)"));
+    connect(trayNrtuiArm, &QAction::triggered, this, []() { Recoil::RecoilEngine::instance().toggleArmed(); });
+    m_menu->addSeparator();
     m_quit = new QAction(this);
     m_showWindow = new QAction(this);
     m_showWindow->setText(tr("show"));
@@ -223,7 +232,7 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     m_menu->addAction(m_quit);
     m_hideIcon->setContextMenu(m_menu);
     m_hideIcon->show();
-    connect(m_showWindow, &QAction::triggered, this, &Dialog::show);
+    connect(m_showWindow, &QAction::triggered, this, &Dialog::bringToFront);
     connect(m_quit, &QAction::triggered, this, [this]() {
         m_hideIcon->hide();
         qApp->quit();
@@ -233,8 +242,9 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceConnected, this, &Dialog::onDeviceConnected);
     connect(&qsc::IDeviceManage::getInstance(), &qsc::IDeviceManage::deviceDisconnected, this, &Dialog::onDeviceDisconnected);
 
-    m_hideIcon->setToolTip(QStringLiteral("QtScrcpy Plus v1.0.0 • by xDiego1st"));
+    m_hideIcon->setToolTip(QStringLiteral("QtScrcpy Plus v%1 • by xDiego1st").arg(QCoreApplication::applicationVersion()));
     setupRecoilAndCompanionIntegration();
+    setupApplicationMenuBar();
 }
 
 Dialog::~Dialog()
@@ -330,7 +340,8 @@ void Dialog::initUI()
     }
     initAdvancedDisplayUi();
 
-    auto *configTabs = new QTabWidget(ui->rightWidget);
+    m_configTabs = new QTabWidget(ui->rightWidget);
+    QTabWidget *configTabs = m_configTabs;
     configTabs->tabBar()->setExpanding(false);
     configTabs->tabBar()->setUsesScrollButtons(false);
     configTabs->tabBar()->setElideMode(Qt::ElideNone);
@@ -368,11 +379,32 @@ void Dialog::initUI()
     initEmulatorProTab(emulatorProPage);
     initAdvancedConfigUi(advancedConfigPage);
     configTabs->addTab(startConfigScroll, QStringLiteral("Start Config"));
-    configTabs->addTab(m_recoilStudio, QStringLiteral("⚡ No-Recoil Studio"));
+    configTabs->addTab(m_recoilStudio, QStringLiteral("⚡ NRTUI (No-Recoil)"));
     configTabs->addTab(emulatorProPage, QStringLiteral("Emulator Pro"));
     configTabs->addTab(advancedDisplayPage, QStringLiteral("Display"));
     configTabs->addTab(advancedConfigPage, QStringLiteral("Advanced"));
     configTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+
+    // Quick-access NRTUI Menu buttons in Left Sidebar (always visible even in Simple Mode)
+    if (ui->verticalLayout_4) {
+        auto *nrtuiQuickRow = new QHBoxLayout();
+        nrtuiQuickRow->setSpacing(6);
+        auto *openNrtuiLeftBtn = new QPushButton(QStringLiteral("⚡ Menu NRTUI (No-Recoil)"), ui->simpleGroupBox);
+        openNrtuiLeftBtn->setProperty("btnRole", "primary");
+        openNrtuiLeftBtn->setMinimumHeight(32);
+        openNrtuiLeftBtn->setToolTip(QStringLiteral("Buka panel NRTUI No-Recoil Studio (otomatis keluar dari Simple Mode jika tersembunyi)."));
+        connect(openNrtuiLeftBtn, &QPushButton::clicked, this, [this]() { openNrtuiStudio(false); });
+
+        auto *popNrtuiLeftBtn = new QPushButton(QStringLiteral("⧉ Pop-Out"), ui->simpleGroupBox);
+        popNrtuiLeftBtn->setProperty("btnRole", "chip");
+        popNrtuiLeftBtn->setMinimumHeight(32);
+        popNrtuiLeftBtn->setToolTip(QStringLiteral("Buka NRTUI sebagai jendela mengambang di samping layar game."));
+        connect(popNrtuiLeftBtn, &QPushButton::clicked, this, [this]() { openNrtuiStudio(true); });
+
+        nrtuiQuickRow->addWidget(openNrtuiLeftBtn, 1);
+        nrtuiQuickRow->addWidget(popNrtuiLeftBtn, 0);
+        ui->verticalLayout_4->addLayout(nrtuiQuickRow);
+    }
 
     // Top Studio Header Bar (Branding, 1-click Gaming Presets & Live Theme Switcher)
     ui->verticalLayout_6->setContentsMargins(0, 0, 0, 0);
@@ -437,7 +469,8 @@ void Dialog::initUI()
     connect(ui->serialBox, &QComboBox::currentTextChanged, this, &Dialog::on_serialBox_currentIndexChanged);
 
     setupRichTooltips();
-    setWindowTitle(QStringLiteral("QtScrcpy Plus v1.0.0 — All-in-One Gaming & No-Recoil Hub • by xDiego1st"));
+    setWindowTitle(QStringLiteral("QtScrcpy Plus v%1 — All-in-One Gaming & NRTUI Hub • by xDiego1st")
+                       .arg(QCoreApplication::applicationVersion()));
     resize(1320, 810);
 }
 
@@ -1906,20 +1939,22 @@ QWidget *Dialog::createStudioHeaderUi()
     titleRow->setSpacing(8);
     auto *titleLbl = new QLabel(QStringLiteral("QtScrcpy Plus"), bar);
     titleLbl->setProperty("role", "title");
-    auto *verBadge = new QLabel(QStringLiteral("v1.1.0 • by xDiego1st"), bar);
+    auto *verBadge = new QLabel(QStringLiteral("v%1 • by xDiego1st").arg(QCoreApplication::applicationVersion()), bar);
     verBadge->setProperty("role", "badge");
     titleRow->addWidget(titleLbl);
     titleRow->addWidget(verBadge);
     titleRow->addStretch();
-    auto *subLbl = new QLabel(QStringLiteral("All-in-One Gaming Mirror • Native No-Recoil Studio • Auto-ADB Companion HUD"), bar);
+    auto *subLbl = new QLabel(QStringLiteral("All-in-One Gaming Mirror • Built-in NRTUI Studio • Auto-ADB Companion HUD"), bar);
     subLbl->setProperty("role", "subtitle");
     brandCol->addLayout(titleRow);
     brandCol->addWidget(subLbl);
     layout->addLayout(brandCol, 1);
 
-    m_headerRecoilBadge = new QLabel(QStringLiteral("⚡ Recoil: STANDBY"), bar);
-    m_headerRecoilBadge->setProperty("role", "badge");
-    layout->addWidget(m_headerRecoilBadge);
+    m_headerRecoilBtn = new QPushButton(QStringLiteral("⚡ NRTUI: STANDBY"), bar);
+    m_headerRecoilBtn->setProperty("btnRole", "chip");
+    m_headerRecoilBtn->setToolTip(QStringLiteral("Klik untuk langsung membuka tab Menu NRTUI (No-Recoil Studio)."));
+    connect(m_headerRecoilBtn, &QPushButton::clicked, this, [this]() { openNrtuiStudio(false); });
+    layout->addWidget(m_headerRecoilBtn);
 
     auto *phonePresetBtn = new QPushButton(QStringLiteral("⚡ Mode HP"), bar);
     phonePresetBtn->setProperty("btnRole", "chip");
@@ -2767,10 +2802,13 @@ void Dialog::setupRecoilAndCompanionIntegration()
     if (m_recoilStudio) {
         connect(m_recoilStudio, &Recoil::RecoilStudioWidget::statusLogRequested, this,
                 [this](const QString &msg) { outLog(msg); });
+        connect(m_recoilStudio, &Recoil::RecoilStudioWidget::popOutToggleRequested, this,
+                &Dialog::toggleNrtuiPopOut);
     }
 
     // Wire native in-process zero-latency recoil delta dispatcher directly into InputConvertGame
     auto &recoilEng = Recoil::RecoilEngine::instance();
+    connect(&recoilEng, &Recoil::RecoilEngine::openStudioRequested, this, &Dialog::openNrtuiStudio);
     recoilEng.setDeltaDispatcher([this](double dx, double dy) {
         const QString serial = ui->serialBox->currentText().trimmed();
         auto device = qsc::IDeviceManage::getInstance().getDevice(serial);
@@ -2792,9 +2830,17 @@ void Dialog::setupRecoilAndCompanionIntegration()
 
     auto syncRecoilHudAndPhone = [this]() {
         const auto snap = Recoil::RecoilEngine::instance().snapshot();
-        if (m_headerRecoilBadge) {
-            m_headerRecoilBadge->setText(QStringLiteral("⚡ Recoil: %1 (%2)")
-                                             .arg(snap.state, snap.scopeName));
+        if (m_headerRecoilBtn) {
+            m_headerRecoilBtn->setText(QStringLiteral("⚡ NRTUI: %1 (%2)")
+                                           .arg(snap.state, snap.scopeName));
+            m_headerRecoilBtn->setProperty("btnRole", snap.firing ? "danger" : (snap.armed ? "success" : "chip"));
+            m_headerRecoilBtn->style()->unpolish(m_headerRecoilBtn);
+            m_headerRecoilBtn->style()->polish(m_headerRecoilBtn);
+        }
+        if (m_menuArmAction) {
+            m_menuArmAction->setText(snap.armed
+                ? QStringLiteral("■ Disarm NRTUI Engine (F1)")
+                : QStringLiteral("⚡ Arm NRTUI Engine (F1)"));
         }
         if (m_overlayBridge && m_overlayBridge->isConnected()) {
             m_overlayBridge->broadcastRecoilTelemetry(
@@ -3160,6 +3206,147 @@ void Dialog::updateConnectionDoctorBadges()
     }
 }
 
+void Dialog::setupApplicationMenuBar()
+{
+#ifdef Q_OS_MACOS
+    // Parentless QMenuBar integrates cleanly into the native macOS global top menu bar
+    m_appMenuBar = new QMenuBar(nullptr);
+#else
+    m_appMenuBar = new QMenuBar(this);
+    if (ui->verticalLayout_6) {
+        ui->verticalLayout_6->insertWidget(0, m_appMenuBar);
+    }
+#endif
+
+    QMenu *nrtuiMenu = m_appMenuBar->addMenu(QStringLiteral("NRTUI (No-Recoil)"));
+    QAction *openTabAct = nrtuiMenu->addAction(QStringLiteral("⚡ Buka Tab NRTUI Studio"));
+    openTabAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+R")));
+    connect(openTabAct, &QAction::triggered, this, [this]() { openNrtuiStudio(false); });
+
+    QAction *popOutAct = nrtuiMenu->addAction(QStringLiteral("⧉ Pop-Out Jendela Floating NRTUI"));
+    popOutAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+R")));
+    connect(popOutAct, &QAction::triggered, this, [this]() { openNrtuiStudio(true); });
+
+    nrtuiMenu->addSeparator();
+    m_menuArmAction = nrtuiMenu->addAction(QStringLiteral("⚡ Arm NRTUI Engine (F1)"));
+    connect(m_menuArmAction, &QAction::triggered, this, []() {
+        Recoil::RecoilEngine::instance().toggleArmed();
+    });
+
+    QAction *scopeAct = nrtuiMenu->addAction(QStringLiteral("Cycle Scope Multiplier 1x–6x (F9)"));
+    connect(scopeAct, &QAction::triggered, this, []() {
+        Recoil::RecoilEngine::instance().cycleScope();
+    });
+
+    QAction *hudAct = nrtuiMenu->addAction(QStringLiteral("Toggle In-Game Tactical Mini-HUD"));
+    connect(hudAct, &QAction::triggered, this, []() {
+        auto &eng = Recoil::RecoilEngine::instance();
+        eng.setShowMiniHud(!eng.showMiniHud());
+    });
+
+    QMenu *compMenu = m_appMenuBar->addMenu(QStringLiteral("Companion HUD"));
+    QAction *instCompAct = compMenu->addAction(QStringLiteral("⬇ Download & Install Companion APK (ADB)"));
+    connect(instCompAct, &QAction::triggered, this, [this]() {
+        const QString serial = ui->serialBox ? ui->serialBox->currentText().trimmed() : QString();
+        if (m_companionInstaller) m_companionInstaller->installOrUpdateCompanion(serial, true);
+    });
+    QAction *openCompAct = compMenu->addAction(QStringLiteral("Buka Companion App di HP"));
+    connect(openCompAct, &QAction::triggered, this, &Dialog::openPhoneOverlayApp);
+    QAction *editCompAct = compMenu->addAction(QStringLiteral("✎ Live Edit Keymap di Layar HP"));
+    connect(editCompAct, &QAction::triggered, this, &Dialog::triggerPhoneOverlayEdit);
+
+    QMenu *helpMenu = m_appMenuBar->addMenu(QStringLiteral("QtScrcpy Plus"));
+    QAction *showHubAct = helpMenu->addAction(QStringLiteral("Tampilkan Studio Hub Utama"));
+    connect(showHubAct, &QAction::triggered, this, &Dialog::bringToFront);
+    QAction *aboutAct = helpMenu->addAction(QStringLiteral("About QtScrcpy Plus & Check Updates..."));
+    connect(aboutAct, &QAction::triggered, this, &Dialog::showAboutAndUpdateDialog);
+}
+
+void Dialog::openNrtuiStudio(bool popOut)
+{
+    if (!m_recoilStudio || !m_configTabs) return;
+
+    if (m_nrtuiFloatingWindow) {
+        if (!popOut) {
+            m_nrtuiFloatingWindow->close();
+            if (ui->useSingleModeCheck && ui->useSingleModeCheck->isChecked()) {
+                ui->useSingleModeCheck->setChecked(false);
+                on_useSingleModeCheck_clicked();
+            }
+            bringToFront();
+            m_configTabs->setCurrentWidget(m_recoilStudio);
+            return;
+        }
+        m_nrtuiFloatingWindow->show();
+        m_nrtuiFloatingWindow->raise();
+        m_nrtuiFloatingWindow->activateWindow();
+        return;
+    }
+
+    if (!popOut) {
+        if (ui->useSingleModeCheck && ui->useSingleModeCheck->isChecked()) {
+            ui->useSingleModeCheck->setChecked(false);
+            on_useSingleModeCheck_clicked();
+        }
+        bringToFront();
+        m_configTabs->setCurrentWidget(m_recoilStudio);
+        return;
+    }
+
+    const int tabIdx = m_configTabs->indexOf(m_recoilStudio);
+    if (tabIdx >= 0) {
+        m_configTabs->removeTab(tabIdx);
+    }
+
+    auto *win = new QDialog(nullptr, Qt::Window);
+    win->setAttribute(Qt::WA_DeleteOnClose);
+    win->setWindowTitle(QStringLiteral("QtScrcpy Plus — ⚡ NRTUI No-Recoil Studio"));
+    win->resize(1020, 620);
+
+    auto *vlay = new QVBoxLayout(win);
+    vlay->setContentsMargins(8, 8, 8, 8);
+    vlay->setSpacing(6);
+
+    auto *optRow = new QHBoxLayout();
+    auto *topCheck = new QCheckBox(QStringLiteral("Selalu di Atas (Always on Top)"), win);
+    connect(topCheck, &QCheckBox::toggled, win, [win](bool on) {
+        win->setWindowFlag(Qt::WindowStaysOnTopHint, on);
+        win->show();
+        win->raise();
+    });
+    auto *dockBtn = new QPushButton(QStringLiteral("↙ Kembalikan ke Tab Utama"), win);
+    dockBtn->setProperty("btnRole", "chip");
+    connect(dockBtn, &QPushButton::clicked, win, &QDialog::close);
+    optRow->addWidget(topCheck);
+    optRow->addStretch();
+    optRow->addWidget(dockBtn);
+    vlay->addLayout(optRow);
+
+    m_recoilStudio->setParent(win);
+    m_recoilStudio->setPoppedOutState(true);
+    m_recoilStudio->show();
+    vlay->addWidget(m_recoilStudio, 1);
+
+    m_nrtuiFloatingWindow = win;
+    connect(win, &QDialog::finished, this, [this](int) {
+        if (m_recoilStudio && m_configTabs && m_configTabs->indexOf(m_recoilStudio) < 0) {
+            m_recoilStudio->setParent(m_configTabs);
+            m_recoilStudio->setPoppedOutState(false);
+            m_configTabs->insertTab(1, m_recoilStudio, QStringLiteral("⚡ NRTUI (No-Recoil)"));
+        }
+        m_nrtuiFloatingWindow = nullptr;
+    });
+
+    win->show();
+    win->raise();
+    win->activateWindow();
+}
+
+void Dialog::toggleNrtuiPopOut()
+{
+    openNrtuiStudio(m_nrtuiFloatingWindow.isNull());
+}
+
 void Dialog::showAboutAndUpdateDialog()
 {
     auto *dlg = new QDialog(this);
@@ -3178,7 +3365,7 @@ void Dialog::showAboutAndUpdateDialog()
     headRow->addWidget(ic);
 
     auto *tCol = new QVBoxLayout();
-    auto *tLbl = new QLabel(QStringLiteral("QtScrcpy Plus v1.1.0"), dlg);
+    auto *tLbl = new QLabel(QStringLiteral("QtScrcpy Plus v%1").arg(QCoreApplication::applicationVersion()), dlg);
     tLbl->setProperty("role", "title");
     auto *sLbl = new QLabel(QStringLiteral("Crafted by xDiego1st • All-in-One Android Gaming & No-Recoil Studio"), dlg);
     sLbl->setProperty("role", "subtitle");
@@ -3217,7 +3404,8 @@ void Dialog::showAboutAndUpdateDialog()
                             QObject::disconnect(*conn);
                             checkBtn->setEnabled(true);
                             if (ok && !tag.isEmpty()) {
-                                updateStatusLbl->setText(QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v1.1.0) ✓").arg(tag));
+                                updateStatusLbl->setText(QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v%2) ✓")
+                                                             .arg(tag, QCoreApplication::applicationVersion()));
                             } else {
                                 updateStatusLbl->setText(QStringLiteral("Tidak dapat terhubung ke GitHub Releases saat ini."));
                             }

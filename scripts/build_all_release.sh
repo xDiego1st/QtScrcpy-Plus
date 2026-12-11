@@ -47,7 +47,7 @@ fi
 echo "[4/6] Deploying Qt6 frameworks & signing $APP_NAME..."
 rm -rf "$STAGE_DIR" "$DIST_DIR"
 mkdir -p "$STAGE_DIR" "$DIST_DIR"
-cp -R "$SRC_APP" "$STAGE_DIR/$APP_NAME"
+ditto "$SRC_APP" "$STAGE_DIR/$APP_NAME"
 
 APP_PATH="$STAGE_DIR/$APP_NAME"
 rm -f "$APP_PATH/Contents/libQtScrcpyCore.a"
@@ -139,7 +139,7 @@ ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_OUT"
 
 DMG_ROOT="$STAGE_DIR/dmg_root"
 mkdir -p "$DMG_ROOT"
-cp -R "$APP_PATH" "$DMG_ROOT/$APP_NAME"
+ditto "$APP_PATH" "$DMG_ROOT/$APP_NAME"
 ln -s /Applications "$DMG_ROOT/Applications"
 
 DMG_OUT="$DIST_DIR/QtScrcpy-Plus-v${VERSION}-macOS-arm64.dmg"

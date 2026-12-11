@@ -224,6 +224,11 @@ void RecoilEngine::resetTelemetry()
     emit telemetryUpdated(snapshot());
 }
 
+void RecoilEngine::requestOpenStudio(bool popOut)
+{
+    emit openStudioRequested(popOut);
+}
+
 RecoilTelemetry RecoilEngine::snapshot() const
 {
     RecoilTelemetry snap;

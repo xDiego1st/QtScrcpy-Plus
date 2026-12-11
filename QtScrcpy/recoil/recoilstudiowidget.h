@@ -32,9 +32,11 @@ public:
     void onActiveKeymapChanged(const QString &keymapFileName);
     QString activePresetName() const;
     QString configPath() const { return m_store.configFilePath(); }
+    void setPoppedOutState(bool poppedOut);
 
 signals:
     void statusLogRequested(const QString &msg);
+    void popOutToggleRequested();
 
 private slots:
     void onTelemetryUpdated(const Recoil::RecoilTelemetry &snap);
@@ -69,6 +71,7 @@ private:
     QDoubleSpinBox *m_globalSensSpin = nullptr;
     QComboBox *m_injectModeBox = nullptr;
     QCheckBox *m_miniHudCheck = nullptr;
+    QPushButton *m_popOutBtn = nullptr;
 
     // Left armory
     QLineEdit *m_searchEdit = nullptr;

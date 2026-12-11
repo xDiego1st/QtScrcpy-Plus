@@ -19,6 +19,7 @@
 #include "ui_toolform.h"
 #include "videoform.h"
 #include "../groupcontroller/groupcontroller.h"
+#include "../recoil/recoilengine.h"
 
 namespace {
 QString makeToolTip(const QString &title, const QString &desc)
@@ -64,9 +65,25 @@ bool ToolForm::isHost()
 
 void ToolForm::buildResponsiveLayout()
 {
+    m_nrtuiBtn = new QPushButton(this);
+    m_nrtuiBtn->setObjectName(QStringLiteral("nrtuiBtn"));
+    connect(m_nrtuiBtn, &QPushButton::clicked, this, []() {
+        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
+            Recoil::RecoilEngine::instance().toggleArmed();
+        } else {
+            Recoil::RecoilEngine::instance().requestOpenStudio(true);
+        }
+    });
+    connect(&Recoil::RecoilEngine::instance(), &Recoil::RecoilEngine::hudStateChanged, this, [this]() {
+        if (!m_nrtuiBtn) return;
+        const bool armed = Recoil::RecoilEngine::instance().isArmed();
+        m_nrtuiBtn->setProperty("toolActive", armed);
+        repolishButton(m_nrtuiBtn);
+    });
+
     // Logical button order so 2-column mode pairs related controls side-by-side
     m_orderedButtons = {
-        ui->fullScreenBtn, ui->rotateBtn,
+        m_nrtuiBtn, ui->fullScreenBtn, ui->rotateBtn,
         ui->screenShotBtn, ui->touchBtn,
         ui->volumeUpBtn, ui->volumeDownBtn,
         ui->openScreenBtn, ui->closeScreenBtn,
@@ -180,6 +197,10 @@ void ToolForm::updateCameraMode()
 void ToolForm::initStyle()
 {
     IconHelper *ih = IconHelper::Instance();
+    if (m_nrtuiBtn) {
+        ih->SetIcon(m_nrtuiBtn, QChar(0xf05b), 14);        // crosshairs (NRTUI No-Recoil)
+        m_nrtuiBtn->setProperty("toolActive", Recoil::RecoilEngine::instance().isArmed());
+    }
     ih->SetIcon(ui->fullScreenBtn, QChar(0xf0b2), 14);     // expand
     ih->SetIcon(ui->rotateBtn, QChar(0xf021), 14);         // rotate / refresh
     ih->SetIcon(ui->screenShotBtn, QChar(0xf030), 14);     // camera
@@ -208,6 +229,11 @@ void ToolForm::initStyle()
 
 void ToolForm::applyTooltips()
 {
+    if (m_nrtuiBtn) {
+        m_nrtuiBtn->setToolTip(makeToolTip(
+            QStringLiteral("⚡ NRTUI No-Recoil Studio"),
+            QStringLiteral("Klik: Buka jendela floating NRTUI di samping layar game • Shift+Klik: Arm/Disarm cepat (F1).")));
+    }
     ui->fullScreenBtn->setToolTip(makeToolTip(QStringLiteral("Layar Penuh (Ctrl+F)"), QStringLiteral("Masuk atau keluar mode fullscreen stream.")));
     ui->rotateBtn->setToolTip(makeToolTip(QStringLiteral("Putar Layar (Ctrl+R)"), QStringLiteral("Ubah orientasi layar HP (portrait / landscape).")));
     ui->screenShotBtn->setToolTip(makeToolTip(QStringLiteral("Screenshot"), QStringLiteral("Ambil tangkapan layar dari perangkat Android.")));

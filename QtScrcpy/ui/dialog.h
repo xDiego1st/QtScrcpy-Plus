@@ -29,8 +29,11 @@ class QPushButton;
 class QSpinBox;
 class QDoubleSpinBox;
 class QLabel;
+class QMenuBar;
 class QProgressBar;
 class QTableWidget;
+class QTabWidget;
+class QDialog;
 namespace UniversalInput { class KeyCaptureButton; }
 namespace Recoil { class RecoilStudioWidget; }
 namespace Companion { class CompanionInstaller; class OverlaySyncBridge; }
@@ -47,6 +50,8 @@ public:
     void getIPbyIp();
     // show the main window (e.g. when hidden in the tray) and give it focus
     void bringToFront();
+    void openNrtuiStudio(bool popOut = false);
+    void toggleNrtuiPopOut();
 
 private slots:
     void onDeviceConnected(bool success, const QString& serial, const QString& deviceName, const QSize& size);
@@ -134,6 +139,7 @@ private:
     void triggerPhoneOverlayEdit();
     void restoreMacTrackpadNow();
     void setupRecoilAndCompanionIntegration();
+    void setupApplicationMenuBar();
     void showAboutAndUpdateDialog();
     void updateConnectionDoctorBadges();
     void refreshKeymapNodesTable();
@@ -198,10 +204,14 @@ private:
     bool m_showTouchesOn = false;
 
     // QtScrcpy Plus: Native No-Recoil Studio + Companion Auto-Installer & Sync Bridge
+    QTabWidget *m_configTabs = nullptr;
+    QMenuBar *m_appMenuBar = nullptr;
+    QPointer<QDialog> m_nrtuiFloatingWindow;
     Recoil::RecoilStudioWidget *m_recoilStudio = nullptr;
     Companion::CompanionInstaller *m_companionInstaller = nullptr;
     Companion::OverlaySyncBridge *m_overlayBridge = nullptr;
-    QLabel *m_headerRecoilBadge = nullptr;
+    QPushButton *m_headerRecoilBtn = nullptr;
+    QAction *m_menuArmAction = nullptr;
     QLabel *m_doctorAdbBadge = nullptr;
     QLabel *m_doctorCompanionBadge = nullptr;
     QLabel *m_doctorTunnelBadge = nullptr;

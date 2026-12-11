@@ -77,6 +77,7 @@ private:
     QGridLayout *m_gridLayout = nullptr;
     QWidget *m_gridHost = nullptr;
     QScrollArea *m_scrollArea = nullptr;
+    QPushButton *m_nrtuiBtn = nullptr;
     QList<QPushButton *> m_orderedButtons;
     QPoint m_dragPosition;
     QString m_serial;

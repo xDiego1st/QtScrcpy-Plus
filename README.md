@@ -22,7 +22,7 @@
 
 ## Mengapa QtScrcpy Plus?
 
-| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.0 (All-in-One Native)** |
+| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.1 (All-in-One Native)** |
 | :--- | :--- |
 | QtScrcpy standar + `nrtui` Python TUI terpisah + skrip `sync_overlay.py` terpisah | **Satu aplikasi native C++/Qt6** — semua fitur berjalan langsung di dalam `QtScrcpy Plus` |
 | No-Recoil lewat OS cursor injection butuh izin macOS Accessibility & sering bentrok tepi layar | **Direct 0-Latency Touch-Delta Engine** langsung ke jari kamera `InputConvertGame` (0ms, tanpa izin Accessibility!) |
@@ -84,7 +84,13 @@ flowchart LR
 - **6 Tema Studio**: Termasuk tema default signature **`QtScrcpy Plus (Cyber Cyan)`**, *Midnight Neon*, *Obsidian Emerald*, *Crimson Carbon*, *Nord Frost*, dan *macOS Light*.
 
 ### 2. Built-in NRTUI v2 — No-Recoil Studio (Native C++/Qt6)
-Seluruh kemampuan `nrtui` kini tertanam langsung di tab **`⚡ No-Recoil Studio`**:
+Seluruh kemampuan `nrtui` kini tertanam langsung dan mudah diakses dari 6 titik menu di dalam **`QtScrcpy Plus`** (`v1.1.1`):
+- **Akses Menu NRTUI Lengkap (`v1.1.1`)**:
+  - **macOS Top Menu Bar (`NRTUI (No-Recoil)`)**: Buka NRTUI Studio (`Cmd+Shift+R`), Pop-Out Jendela Mengambang (`Cmd+Option+R`), Arm/Disarm (`F1`), Cycle Scope (`F9`), dan Toggle Mini-HUD.
+  - **Tombol Sidebar Kiri (`⚡ Menu NRTUI (No-Recoil)` & `⧉ Pop-Out`)**: Selalu tampil langsung di halaman utama, termasuk saat **Simple Mode** aktif.
+  - **Tab Khusus `⚡ NRTUI (No-Recoil)`** & **Badge Status Header** yang dapat diklik langsung.
+  - **Jendela Pop-Out Mengambang (*Always-on-Top*)**: Lepaskan panel NRTUI menjadi jendela terpisah di samping layar game dan kembalikan kapan saja dengan **`↙ Dock to Tab`**.
+  - **Toolbar Samping Jendela Mirror (`🎯 Crosshair`)** & **Menu System Tray**: Klik untuk membuka Pop-Out NRTUI, atau `Shift + Klik` untuk toggle Arm/Disarm secara instan.
 - **Direct 0-Latency Touch-Delta Injection**: Delta kompensasi sub-piksel masuk langsung ke akumulator kamera virtual Android saat mode `~` aktif — **nol drift kursor sistem**, otomatis berhenti saat membuka inventory/map (`Tab`/`M`), dan bekerja mulus bersamaan dengan sapuan kamera 360°.
 - **100% Kompatibel dengan `~/.config/nrtui/settings.json`**: Membaca, memigrasi (v1 → v2), dan menyimpan seluruh preset senjata Anda secara atomik (*Search*, *Category Filter*, *Favorites `★`*, *New*, *Duplicate*, *Delete*, *Import/Export JSON*).
 - **Auto-Link Keymap ↔ Recoil Preset**: Kaitkan profil keymap (mis. `gameforpeace.json`) dengan preset senjata favorit sehingga otomatis aktif bersamaan.
@@ -137,16 +143,16 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 
 | File Rilis | Platform | Keterangan |
 | :--- | :--- | :--- |
-| **`QtScrcpy-Plus-v1.1.0-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK v1.1.0 & Qt6) |
-| **`QtScrcpy-Plus-v1.1.0-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
+| **`QtScrcpy-Plus-v1.1.1-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
+| **`QtScrcpy-Plus-v1.1.1-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
 | **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android v1.1.0 (juga diunduh otomatis oleh app Desktop) |
 | **`SHA256SUMS.txt`** | Semua Platform | Checksum verifikasi integritas file |
 
 ### 2. Instalasi di macOS
-1. Buka `QtScrcpy-Plus-v1.1.0-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
+1. Buka `QtScrcpy-Plus-v1.1.1-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
 2. Karena aplikasi ditandatangani dengan *ad-hoc signature* (open-source tanpa sertifikat berbayar Apple Developer), jalankan sekali perintah berikut di Terminal jika macOS Gatekeeper memunculkan peringatan:
    ```bash
-   xattr -cr "/Applications/QtScrcpyPlus.app"
+   xattr -dr com.apple.quarantine "/Applications/QtScrcpyPlus.app"
    ```
 3. Jalankan **QtScrcpy Plus** dari Launchpad / Applications.
 
@@ -164,6 +170,8 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 | Shortcut | Fungsi |
 | :--- | :--- |
 | **`~` (Tilde)** | Toggle Mode Kamera FPS 360° & Kontrol Keyboard WASD |
+| **`Cmd + Shift + R`** | Buka Tab Menu **NRTUI (No-Recoil Studio)** |
+| **`Cmd + Option + R`** | Pop-Out / Dock Jendela **NRTUI Mengambang (Always-on-Top)** |
 | **`F1`** | **Arm / Disarm** No-Recoil Studio Engine |
 | **`F7` / `F8`** | Pindah ke Preset Senjata Berikutnya / Sebelumnya |
 | **`F9`** | Cycle Scope Multiplier (`1x` → `2x` → `3x` → `4x` → `6x`) |
@@ -190,7 +198,7 @@ git clone https://github.com/xDiego1st/QtScrcpy-Plus.git
 cd QtScrcpy-Plus
 bash scripts/build_all_release.sh
 ```
-Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.0/`.
+Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.1/`.
 
 ### Build Aplikasi Android Companion Saja
 ```bash
@@ -225,7 +233,7 @@ QtScrcpy-Plus/
 ## Troubleshooting
 
 - **macOS menampilkan *"QtScrcpyPlus is damaged"* atau diblokir Gatekeeper:**
-  Jalankan `xattr -cr "/Applications/QtScrcpyPlus.app"` di Terminal lalu buka ulang.
+  Jalankan `xattr -dr com.apple.quarantine "/Applications/QtScrcpyPlus.app"` di Terminal lalu buka ulang.
 - **Izin Overlay di HP Xiaomi (HyperOS/MIUI) / Realme / Vivo belum aktif otomatis:**
   Aktifkan opsi **"USB Debugging (Security settings)"** di *Developer Options* agar `adb install` & `appops set SYSTEM_ALERT_WINDOW allow` diizinkan, atau buka aplikasi **QtScrcpy Plus** di HP lalu ketuk banner **Buka Pengaturan Izin**.
 - **Paket overlay lama (`com.qtscrcpy.keymapoverlay`) masih tampil bersamaan:**

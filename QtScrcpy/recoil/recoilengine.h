@@ -58,11 +58,13 @@ public:
 
     void resetTelemetry();
     RecoilTelemetry snapshot() const;
+    void requestOpenStudio(bool popOut);
 
 signals:
     void telemetryUpdated(const Recoil::RecoilTelemetry &snap);
     void hotkeyActionTriggered(const QString &action, bool shiftHeld);
     void hudStateChanged();
+    void openStudioRequested(bool popOut);
 
 private slots:
     void onTick();

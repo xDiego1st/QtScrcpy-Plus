@@ -55,6 +55,12 @@ QString RecoilStudioWidget::activePresetName() const
     return m_currentPresetName;
 }
 
+void RecoilStudioWidget::setPoppedOutState(bool poppedOut)
+{
+    if (!m_popOutBtn) return;
+    m_popOutBtn->setText(poppedOut ? QStringLiteral("↙ Dock to Tab") : QStringLiteral("⧉ Pop-Out"));
+}
+
 void RecoilStudioWidget::buildUi()
 {
     auto *outer = new QVBoxLayout(this);
@@ -142,6 +148,13 @@ void RecoilStudioWidget::buildUi()
     });
     topLayout->addWidget(m_miniHudCheck);
     topLayout->addStretch();
+
+    m_popOutBtn = new QPushButton(QStringLiteral("⧉ Pop-Out"), topBar);
+    m_popOutBtn->setProperty("btnRole", "chip");
+    m_popOutBtn->setToolTip(QStringLiteral("Lepaskan panel NRTUI menjadi jendela floating terpisah di samping layar game."));
+    connect(m_popOutBtn, &QPushButton::clicked, this, &RecoilStudioWidget::popOutToggleRequested);
+    topLayout->addWidget(m_popOutBtn);
+
     outer->addWidget(topBar);
 
     // === MAIN 3-COLUMN STUDIO BODY ===
