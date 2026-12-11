@@ -62,82 +62,122 @@ QMap<QString, RecoilPreset> RecoilConfigStore::defaultPresets()
         RecoilPreset p;
         p.name = QStringLiteral("default");
         p.category = QStringLiteral("General");
-        p.description = QStringLiteral("Balanced universal baseline (Fire LMB — Mobile Tap-ADS & Hipfire)");
-        p.favorite = true;
-        p.triggerMode = QStringLiteral("lmb");
-        p.offsetY = 2.5;
+        p.description = QStringLiteral("Balanced universal baseline profile");
+        p.favorite = false;
+        p.triggerMode = QStringLiteral("lmb_ads");
+        p.offsetY = 1.0;
         p.offsetX = 0.0;
         p.delaySec = 0.0;
         p.delayMs = 10.0;
-        p.smoothing = 2;
+        p.smoothing = 1;
         add(p);
     }
     {
         RecoilPreset p;
         p.name = QStringLiteral("M416 / Balanced AR");
         p.category = QStringLiteral("AR");
-        p.description = QStringLiteral("Medium vertical control with slight left compensation");
+        p.description = QStringLiteral("Smooth medium vertical control with light horizontal drift");
         p.favorite = true;
         p.triggerMode = QStringLiteral("lmb_ads");
-        p.offsetY = 3.2;
-        p.offsetX = -0.2;
+        p.offsetY = 2.6;
+        p.offsetX = -0.15;
         p.delaySec = 0.0;
         p.delayMs = 10.0;
         p.smoothing = 2;
+        p.jitterX = 0.1;
+        p.jitterY = 0.15;
+        p.jitterDelayPct = 5.0;
+        p.stages = {
+            {280.0, 0.0, 3.0, 10.0},
+            {700.0, -0.25, 2.5, 10.0},
+            {0.0, 0.3, 2.2, 10.0}
+        };
         add(p);
     }
     {
         RecoilPreset p;
         p.name = QStringLiteral("AKM / Heavy AR");
         p.category = QStringLiteral("AR");
-        p.description = QStringLiteral("Strong downward pull with horizontal drift counter");
+        p.description = QStringLiteral("Strong initial kick with 4-stage horizontal spray compensation");
         p.favorite = true;
         p.triggerMode = QStringLiteral("lmb_ads");
-        p.offsetY = 5.7;
-        p.offsetX = -0.5;
+        p.offsetY = 4.0;
+        p.offsetX = 0.0;
         p.delaySec = 0.0;
         p.delayMs = 10.0;
         p.smoothing = 2;
+        p.jitterX = 0.15;
+        p.jitterY = 0.2;
+        p.jitterDelayPct = 6.0;
+        p.stages = {
+            {300.0, 0.0, 4.5, 10.0},
+            {450.0, -1.4, 3.2, 10.0},
+            {550.0, 1.6, 2.6, 10.0},
+            {0.0, -1.1, 2.2, 10.0}
+        };
+        add(p);
+    }
+    {
+        RecoilPreset p;
+        p.name = QStringLiteral("DMR / Rapid Tap");
+        p.category = QStringLiteral("DMR");
+        p.description = QStringLiteral("Starts after initial shot for clean semi-auto follow-ups");
+        p.favorite = false;
+        p.triggerMode = QStringLiteral("lmb_ads");
+        p.offsetY = 4.8;
+        p.offsetX = 0.0;
+        p.delaySec = 0.018;
+        p.delayMs = 18.0;
+        p.smoothing = 1;
+        p.startDelayMs = 45.0;
         add(p);
     }
     {
         RecoilPreset p;
         p.name = QStringLiteral("UMP45 / Tight SMG");
         p.category = QStringLiteral("SMG");
-        p.description = QStringLiteral("Light fast recoil control for close quarters");
+        p.description = QStringLiteral("Fast low-recoil close-quarters spray");
         p.triggerMode = QStringLiteral("lmb_ads");
-        p.offsetY = 1.8;
+        p.offsetY = 1.5;
         p.offsetX = 0.0;
-        p.delaySec = 0.0;
-        p.delayMs = 10.0;
+        p.delaySec = 0.008;
+        p.delayMs = 8.0;
         p.smoothing = 2;
+        p.jitterY = 0.1;
         add(p);
     }
     {
         RecoilPreset p;
         p.name = QStringLiteral("M249 / Sustained LMG");
         p.category = QStringLiteral("LMG");
-        p.description = QStringLiteral("Heavy steady pull for sustained fire");
+        p.description = QStringLiteral("High-capacity sustained suppression with drift counter");
         p.triggerMode = QStringLiteral("lmb_ads");
-        p.offsetY = 4.5;
+        p.offsetY = 3.5;
         p.offsetX = 0.2;
         p.delaySec = 0.0;
         p.delayMs = 10.0;
-        p.smoothing = 2;
+        p.smoothing = 3;
+        p.maxDurationMs = 4500.0;
+        p.stages = {
+            {400.0, 0.2, 3.8, 10.0},
+            {900.0, -0.5, 3.4, 10.0},
+            {0.0, 0.5, 3.0, 10.0}
+        };
         add(p);
     }
     {
         RecoilPreset p;
-        p.name = QStringLiteral("QtScrcpy Plus / Mobile AR");
+        p.name = QStringLiteral("QtScrcpy / Mobile AR");
         p.category = QStringLiteral("Mobile");
-        p.description = QStringLiteral("Tuned for direct 0-latency Android touch compensation");
+        p.description = QStringLiteral("Tuned for Android mirroring via QtScrcpy cursor drag on macOS");
         p.favorite = true;
-        p.triggerMode = QStringLiteral("lmb");
-        p.offsetY = 3.5;
+        p.triggerMode = QStringLiteral("lmb_ads");
+        p.offsetY = 3.2;
         p.offsetX = 0.0;
-        p.delaySec = 0.01;
-        p.delayMs = 10.0;
-        p.smoothing = 2;
+        p.delaySec = 0.012;
+        p.delayMs = 12.0;
+        p.smoothing = 3;
+        p.maxDurationMs = 2500.0;
         add(p);
     }
     return map;
@@ -281,7 +321,7 @@ bool RecoilConfigStore::load()
         m_config.settings.activeScope = scopeList().contains(sc) ? sc : QStringLiteral("1x");
         m_config.settings.activePreset = so.value(QStringLiteral("active_preset")).toString(QStringLiteral("default"));
         m_config.settings.dryRun = so.value(QStringLiteral("dry_run")).toBool(false);
-        m_config.settings.showMiniHud = so.value(QStringLiteral("show_mini_hud")).toBool(true);
+        m_config.settings.showMiniHud = so.value(QStringLiteral("show_mini_hud")).toBool(false);
 
         const QJsonObject hk = so.value(QStringLiteral("hotkeys")).toObject();
         m_config.settings.hotkeys.enabled = hk.value(QStringLiteral("enabled")).toBool(true);

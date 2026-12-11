@@ -189,6 +189,8 @@ set(QC_UI_SOURCES
     ui/presetconfigdialog.cpp
     ui/thememanager.h
     ui/thememanager.cpp
+    ui/keymapradarwidget.h
+    ui/keymapradarwidget.cpp
     render/qyuvopenglwidget.h
     render/qyuvopenglwidget.cpp
 )

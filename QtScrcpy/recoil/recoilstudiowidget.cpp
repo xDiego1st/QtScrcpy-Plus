@@ -25,6 +25,7 @@
 #include <QSplitter>
 #include <QStyle>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -74,36 +75,39 @@ void RecoilStudioWidget::buildUi()
     outer->setContentsMargins(4, 4, 4, 4);
     outer->setSpacing(10);
 
-    // === TOP TACTICAL STATUS BAR ===
+    // === TOP TACTICAL STATUS BAR (2 compact rows so window fits cleanly on all MacBook screens) ===
     auto *topBar = new QFrame(this);
     topBar->setProperty("card", true);
-    auto *topLayout = new QHBoxLayout(topBar);
-    topLayout->setContentsMargins(12, 8, 12, 8);
-    topLayout->setSpacing(10);
+    auto *topBarVBox = new QVBoxLayout(topBar);
+    topBarVBox->setContentsMargins(12, 8, 12, 8);
+    topBarVBox->setSpacing(6);
 
-    m_armBtn = new QPushButton(QStringLiteral("⚡ ARM ENGINE (F1)"), topBar);
+    auto *topRow1 = new QHBoxLayout();
+    topRow1->setSpacing(8);
+
+    m_armBtn = new QPushButton(QStringLiteral("⚡ ARM MACRO (F1)"), topBar);
     m_armBtn->setProperty("btnRole", "primary");
-    m_armBtn->setMinimumWidth(165);
+    m_armBtn->setMinimumWidth(150);
     connect(m_armBtn, &QPushButton::clicked, this, [this]() {
         RecoilEngine::instance().toggleArmed();
         emit statusLogRequested(RecoilEngine::instance().isArmed()
-            ? QStringLiteral("[No-Recoil] Engine ARMED — aktif saat mode ~ + trigger ditekan.")
-            : QStringLiteral("[No-Recoil] Engine STANDBY."));
+            ? QStringLiteral("[Mouse Macro] Macro ARMED — aktif sesuai Trigger Mode yang dipilih.")
+            : QStringLiteral("[Mouse Macro] Macro STANDBY."));
     });
-    topLayout->addWidget(m_armBtn);
+    topRow1->addWidget(m_armBtn);
 
     m_statePill = new QLabel(QStringLiteral("STANDBY"), topBar);
     m_statePill->setProperty("role", "badge");
-    topLayout->addWidget(m_statePill);
+    topRow1->addWidget(m_statePill);
 
     auto *scopeLbl = new QLabel(QStringLiteral("Scope:"), topBar);
     scopeLbl->setProperty("role", "subtitle");
-    topLayout->addWidget(scopeLbl);
+    topRow1->addWidget(scopeLbl);
 
     for (const QString &sc : scopeList()) {
         auto *btn = new QPushButton(sc, topBar);
         btn->setProperty("btnRole", "chip");
-        btn->setMinimumWidth(42);
+        btn->setMinimumWidth(38);
         connect(btn, &QPushButton::clicked, this, [this, sc]() {
             RecoilEngine::instance().setActiveScope(sc);
             m_store.config().settings.activeScope = sc;
@@ -112,32 +116,48 @@ void RecoilStudioWidget::buildUi()
             updateArmAndScopeBadges();
         });
         m_scopeBtns.insert(sc, btn);
-        topLayout->addWidget(btn);
+        topRow1->addWidget(btn);
     }
 
     auto *sensLbl = new QLabel(QStringLiteral("Sens:"), topBar);
     sensLbl->setProperty("role", "subtitle");
-    topLayout->addWidget(sensLbl);
+    topRow1->addWidget(sensLbl);
 
     m_globalSensSpin = new QDoubleSpinBox(topBar);
     m_globalSensSpin->setRange(0.10, 5.00);
     m_globalSensSpin->setSingleStep(0.05);
     m_globalSensSpin->setDecimals(2);
     m_globalSensSpin->setValue(m_store.config().settings.globalSens);
-    m_globalSensSpin->setFixedWidth(74);
+    m_globalSensSpin->setFixedWidth(72);
     connect(m_globalSensSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double v) {
         RecoilEngine::instance().setGlobalSens(v);
         m_store.config().settings.globalSens = v;
         m_store.save();
         refreshPredictedCanvas();
     });
-    topLayout->addWidget(m_globalSensSpin);
+    topRow1->addWidget(m_globalSensSpin);
+    topRow1->addStretch();
+
+    m_popOutBtn = new QPushButton(QStringLiteral("⧉ Pop-Out"), topBar);
+    m_popOutBtn->setProperty("btnRole", "chip");
+    m_popOutBtn->setToolTip(QStringLiteral("Lepaskan panel Mouse Macro menjadi jendela floating terpisah di samping layar game."));
+    connect(m_popOutBtn, &QPushButton::clicked, this, &RecoilStudioWidget::popOutToggleRequested);
+    topRow1->addWidget(m_popOutBtn);
+
+    auto *topRow2 = new QHBoxLayout();
+    topRow2->setSpacing(8);
+
+    auto *modeLbl = new QLabel(QStringLiteral("Mode:"), topBar);
+    modeLbl->setProperty("role", "subtitle");
+    topRow2->addWidget(modeLbl);
 
     m_injectModeBox = new QComboBox(topBar);
     m_injectModeBox->addItem(QStringLiteral("Auto Hybrid (Direct Touch + macOS Quartz)"), QStringLiteral("auto"));
     m_injectModeBox->addItem(QStringLiteral("Direct Touch Only (0-Latency Mode ~)"), QStringLiteral("direct_touch"));
-    m_injectModeBox->addItem(QStringLiteral("macOS Quartz Cursor (nrtui Classic)"), QStringLiteral("macos_quartz"));
+    m_injectModeBox->addItem(QStringLiteral("macOS Quartz Cursor (Desktop & Luar Mode ~)"), QStringLiteral("macos_quartz"));
     m_injectModeBox->addItem(QStringLiteral("Dry-Run Simulation"), QStringLiteral("dry_run"));
+    m_injectModeBox->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_injectModeBox->setMinimumContentsLength(26);
     {
         const QString initMode = m_store.config().settings.dryRun
             ? QStringLiteral("dry_run")
@@ -153,7 +173,7 @@ void RecoilStudioWidget::buildUi()
         m_store.save();
         updateArmAndScopeBadges();
     });
-    topLayout->addWidget(m_injectModeBox);
+    topRow2->addWidget(m_injectModeBox, 1);
 
     m_miniHudCheck = new QCheckBox(QStringLiteral("Mini-HUD"), topBar);
     m_miniHudCheck->setChecked(m_store.config().settings.showMiniHud);
@@ -162,37 +182,62 @@ void RecoilStudioWidget::buildUi()
         m_store.config().settings.showMiniHud = on;
         m_store.save();
     });
-    topLayout->addWidget(m_miniHudCheck);
+    topRow2->addWidget(m_miniHudCheck);
 #ifdef Q_OS_MACOS
+    m_macTestCursorBtn = new QPushButton(QStringLiteral("🎯 Test Kursor"), topBar);
+    m_macTestCursorBtn->setProperty("btnRole", "chip");
+    m_macTestCursorBtn->setToolTip(QStringLiteral(
+        "Uji pergerakan kursor macOS nyata (+25px ke bawah) untuk memastikan mode Auto Hybrid & macOS Quartz Cursor aktif."));
+    connect(m_macTestCursorBtn, &QPushButton::clicked, this, [this]() {
+        const auto res = MacOSRecoilBackend::instance().testCursorMove(25);
+        refreshMacPermissionUi();
+        emit statusLogRequested(QStringLiteral("[Mouse Macro] %1").arg(res.message));
+        if (!res.moved) {
+            QMessageBox box(this);
+            box.setIcon(QMessageBox::Warning);
+            box.setWindowTitle(QStringLiteral("Izin Accessibility macOS Perlu Di-Refresh"));
+            box.setText(QStringLiteral(
+                "Kursor macOS tidak bergerak saat pengujian (+25px).\n\n"
+                "Penyebab umum setelah pembaruan aplikasi (ad-hoc build): macOS masih menyimpan sidik jari build lama.\n\n"
+                "Solusi (5 detik):\n"
+                "1. Buka System Settings → Privacy & Security → Accessibility\n"
+                "2. Pilih 'QtScrcpyPlus', klik tombol minus (-) lalu tambahkan (+) ulang (atau matikan lalu nyalakan lagi)\n"
+                "3. Kembali ke sini dan klik '🎯 Test Kursor' (tidak perlu restart aplikasi)."));
+            QPushButton *openBtn = box.addButton(QStringLiteral("Buka Pengaturan Accessibility"), QMessageBox::AcceptRole);
+            box.addButton(QStringLiteral("Tutup"), QMessageBox::RejectRole);
+            box.exec();
+            if (box.clickedButton() == openBtn) {
+                MacOSRecoilBackend::instance().requestPermissions();
+            }
+        }
+    });
+    topRow2->addWidget(m_macTestCursorBtn);
+
     m_macPermBtn = new QPushButton(topBar);
     m_macPermBtn->setProperty("btnRole", "chip");
     m_macPermBtn->setToolTip(QStringLiteral(
         "Direct Touch (mode ~) bekerja tanpa izin tambahan.\n"
-        "Untuk mode macOS Quartz Cursor & Global Hotkey di luar aplikasi, izinkan QtScrcpy Plus di Privacy & Security -> Accessibility / Input Monitoring."));
-    auto refreshPermBtn = [this]() {
-        if (!m_macPermBtn) return;
-        const bool ok = MacOSRecoilBackend::instance().canPostEvents();
-        m_macPermBtn->setText(ok ? QStringLiteral("✓ Quartz OK") : QStringLiteral("🔓 Izin macOS"));
-        m_macPermBtn->setProperty("btnRole", ok ? "success" : "chip");
-        m_macPermBtn->style()->unpolish(m_macPermBtn);
-        m_macPermBtn->style()->polish(m_macPermBtn);
-    };
-    refreshPermBtn();
-    connect(m_macPermBtn, &QPushButton::clicked, this, [this, refreshPermBtn]() {
+        "Untuk mode Auto Hybrid di luar mode ~ dan macOS Quartz Cursor, izinkan QtScrcpyPlus di Privacy & Security → Accessibility."));
+    connect(m_macPermBtn, &QPushButton::clicked, this, [this]() {
         MacOSRecoilBackend::instance().requestPermissions();
-        refreshPermBtn();
-        emit statusLogRequested(QStringLiteral("[NRTUI] Membuka pengaturan Privacy macOS (Accessibility / Input Monitoring) untuk mode Quartz Cursor & Global Hotkey."));
+        refreshMacPermissionUi();
+        emit statusLogRequested(QStringLiteral("[Mouse Macro] Membuka Privacy & Security → Accessibility macOS untuk mode Quartz Cursor & Global Hotkey."));
     });
-    topLayout->addWidget(m_macPermBtn);
+    topRow2->addWidget(m_macPermBtn);
+
+    refreshMacPermissionUi();
+    m_permRefreshTimer = new QTimer(this);
+    m_permRefreshTimer->setInterval(2000);
+    connect(m_permRefreshTimer, &QTimer::timeout, this, [this]() {
+        if (isVisible()) {
+            refreshMacPermissionUi();
+        }
+    });
+    m_permRefreshTimer->start();
 #endif
-    topLayout->addStretch();
 
-    m_popOutBtn = new QPushButton(QStringLiteral("⧉ Pop-Out"), topBar);
-    m_popOutBtn->setProperty("btnRole", "chip");
-    m_popOutBtn->setToolTip(QStringLiteral("Lepaskan panel NRTUI menjadi jendela floating terpisah di samping layar game."));
-    connect(m_popOutBtn, &QPushButton::clicked, this, &RecoilStudioWidget::popOutToggleRequested);
-    topLayout->addWidget(m_popOutBtn);
-
+    topBarVBox->addLayout(topRow1);
+    topBarVBox->addLayout(topRow2);
     outer->addWidget(topBar);
 
     // === MAIN 3-COLUMN STUDIO BODY ===
@@ -200,7 +245,7 @@ void RecoilStudioWidget::buildUi()
     splitter->setChildrenCollapsible(false);
 
     // --- COLUMN 1: PRESET ARMORY ---
-    auto *armoryBox = new QGroupBox(QStringLiteral("Preset Armory (~/.config/nrtui)"), splitter);
+    auto *armoryBox = new QGroupBox(QStringLiteral("Preset Armory (Mouse Macro)"), splitter);
     auto *armoryLayout = new QVBoxLayout(armoryBox);
     armoryLayout->setSpacing(8);
 
@@ -227,12 +272,12 @@ void RecoilStudioWidget::buildUi()
 
     m_linkKeymapCheck = new QCheckBox(QStringLiteral("Auto-Link ke Keymap Aktif"), armoryBox);
     m_linkKeymapCheck->setToolTip(QStringLiteral(
-        "Saat profil keymap dipilih di Start Config, preset senjata ini otomatis ikut aktif."));
+        "Saat profil keymap dipilih di tab Keymap, preset Mouse Macro ini otomatis ikut aktif."));
     connect(m_linkKeymapCheck, &QCheckBox::toggled, this, [this](bool checked) {
         if (m_updatingUi || m_activeKeymapFile.isEmpty() || m_currentPresetName.isEmpty()) return;
         if (checked) {
             m_store.config().keymapLinks.insert(m_activeKeymapFile, m_currentPresetName);
-            emit statusLogRequested(QStringLiteral("[No-Recoil] Keymap '%1' dikaitkan ke preset '%2'.")
+            emit statusLogRequested(QStringLiteral("[Mouse Macro] Keymap '%1' dikaitkan ke preset '%2'.")
                                         .arg(m_activeKeymapFile, m_currentPresetName));
         } else {
             m_store.config().keymapLinks.remove(m_activeKeymapFile);
@@ -252,7 +297,7 @@ void RecoilStudioWidget::buildUi()
         m_store.save();
         syncPresetHotkeysToEngine();
         refreshPresetList(p.name);
-        emit statusLogRequested(QStringLiteral("[No-Recoil] Preset '%1' disimpan ke settings.json.").arg(p.name));
+        emit statusLogRequested(QStringLiteral("[Mouse Macro] Preset '%1' disimpan ke settings.json.").arg(p.name));
     });
 
     auto *newBtn = new QPushButton(QStringLiteral("+ Baru"), armoryBox);
@@ -303,7 +348,7 @@ void RecoilStudioWidget::buildUi()
         QString imported;
         if (m_store.importPresetFromFile(fp, imported)) {
             refreshPresetList(imported);
-            emit statusLogRequested(QStringLiteral("[No-Recoil] Imported preset '%1'.").arg(imported));
+            emit statusLogRequested(QStringLiteral("[Mouse Macro] Imported preset '%1'.").arg(imported));
         }
     });
 
@@ -313,7 +358,7 @@ void RecoilStudioWidget::buildUi()
         const QString fp = QFileDialog::getSaveFileName(this, QStringLiteral("Export Preset JSON"),
                                                         p.name + QStringLiteral(".json"), QStringLiteral("JSON (*.json)"));
         if (!fp.isEmpty() && m_store.exportPresetToFile(p, fp)) {
-            emit statusLogRequested(QStringLiteral("[No-Recoil] Exported '%1'.").arg(p.name));
+            emit statusLogRequested(QStringLiteral("[Mouse Macro] Exported '%1'.").arg(p.name));
         }
     });
 
@@ -340,7 +385,7 @@ void RecoilStudioWidget::buildUi()
     centerLayout->setSpacing(10);
 
     // Core tuning group
-    auto *tuneBox = new QGroupBox(QStringLiteral("Precision Recoil Tuning"), centerHost);
+    auto *tuneBox = new QGroupBox(QStringLiteral("Precision Macro Tuning"), centerHost);
     auto *tuneGrid = new QGridLayout(tuneBox);
     tuneGrid->setHorizontalSpacing(10);
     tuneGrid->setVerticalSpacing(8);
@@ -366,9 +411,9 @@ void RecoilStudioWidget::buildUi()
     tuneGrid->addLayout(metaRow, 0, 0, 1, 4);
 
     m_triggerModeBox = new QComboBox(tuneBox);
-    m_triggerModeBox->addItem(QStringLiteral("Fire / Left Click (LMB — Mobile Tap-ADS & Hipfire)"), QStringLiteral("lmb"));
+    m_triggerModeBox->addItem(QStringLiteral("Hold RMB + LMB (ADS + Fire — Default)"), QStringLiteral("lmb_ads"));
     m_triggerModeBox->addItem(QStringLiteral("Smart ADS + Fire (Tap/Hold RMB + LMB)"), QStringLiteral("lmb_ads_smart"));
-    m_triggerModeBox->addItem(QStringLiteral("Hold RMB + LMB (PC Hold-ADS)"), QStringLiteral("lmb_ads"));
+    m_triggerModeBox->addItem(QStringLiteral("Fire / Left Click Only (LMB)"), QStringLiteral("lmb"));
     m_triggerModeBox->addItem(QStringLiteral("Right Click Only (RMB)"), QStringLiteral("rmb"));
     m_triggerModeBox->addItem(QStringLiteral("Middle Click (MMB)"), QStringLiteral("mmb"));
     m_triggerModeBox->addItem(QStringLiteral("Side Button 4 (MB4)"), QStringLiteral("mb4"));
@@ -391,7 +436,7 @@ void RecoilStudioWidget::buildUi()
         if (v.compare(QStringLiteral("LMB"), Qt::CaseInsensitive) == 0
             || v.compare(QStringLiteral("RMB"), Qt::CaseInsensitive) == 0) {
             m_presetHotkeyBtn->setValue(QStringLiteral("NONE"));
-            emit statusLogRequested(QStringLiteral("[NRTUI] LMB & RMB dicadangkan untuk Tembak/ADS — gunakan tombol lain (mis. F2–F6, MB4, MB5, 1–5) untuk Preset Switch Hotkey."));
+            emit statusLogRequested(QStringLiteral("[Mouse Macro] LMB & RMB dicadangkan untuk Tembak/ADS — gunakan tombol lain (mis. F2–F6, MB4, MB5, 1–5) untuk Preset Switch Hotkey."));
         }
         onParamEdited();
         syncPresetHotkeysToEngine();
@@ -471,8 +516,8 @@ void RecoilStudioWidget::buildUi()
 
     centerLayout->addWidget(tuneBox);
 
-    // Multi-Stage Spray Curve Editor
-    m_stagesGroup = new QGroupBox(QStringLiteral("Multi-Stage Spray Curve Editor"), centerHost);
+    // Multi-Stage Macro Curve Editor
+    m_stagesGroup = new QGroupBox(QStringLiteral("Multi-Stage Macro Curve Editor"), centerHost);
     m_stagesGroup->setCheckable(true);
     m_stagesGroup->setChecked(false);
     connect(m_stagesGroup, &QGroupBox::toggled, this, &RecoilStudioWidget::onParamEdited);
@@ -860,6 +905,25 @@ void RecoilStudioWidget::syncHotkeysToEngine()
     updateArmAndScopeBadges();
 }
 
+void RecoilStudioWidget::refreshMacPermissionUi()
+{
+#ifdef Q_OS_MACOS
+    if (!m_macPermBtn) return;
+    auto &mac = MacOSRecoilBackend::instance();
+    const bool trusted = mac.isAccessibilityTrusted();
+    if (trusted && !mac.isEventTapActive()) {
+        mac.ensureEventTap();
+    }
+    const bool tapOk = mac.isEventTapActive();
+    m_macPermBtn->setText(trusted
+        ? (tapOk ? QStringLiteral("✓ Quartz Fusion") : QStringLiteral("✓ Quartz OK"))
+        : QStringLiteral("🔓 Izin macOS"));
+    m_macPermBtn->setProperty("btnRole", trusted ? "success" : "chip");
+    m_macPermBtn->style()->unpolish(m_macPermBtn);
+    m_macPermBtn->style()->polish(m_macPermBtn);
+#endif
+}
+
 void RecoilStudioWidget::updateArmAndScopeBadges()
 {
     auto &eng = RecoilEngine::instance();
@@ -868,7 +932,7 @@ void RecoilStudioWidget::updateArmAndScopeBadges()
         m_armBtn->setText(QStringLiteral("■ DISARM (%1)").arg(armKey));
         m_armBtn->setProperty("btnRole", "danger");
     } else {
-        m_armBtn->setText(QStringLiteral("⚡ ARM ENGINE (%1)").arg(armKey));
+        m_armBtn->setText(QStringLiteral("⚡ ARM MACRO (%1)").arg(armKey));
         m_armBtn->setProperty("btnRole", "primary");
     }
     m_armBtn->style()->unpolish(m_armBtn);
@@ -914,8 +978,8 @@ void RecoilStudioWidget::onHotkeyAction(const QString &action, bool shiftHeld)
     if (action == QStringLiteral("toggle_arm")) {
         eng.toggleArmed();
         emit statusLogRequested(eng.isArmed()
-            ? QStringLiteral("[Hotkey] No-Recoil ARMED (%1 • %2)").arg(m_currentPresetName, eng.activeScope())
-            : QStringLiteral("[Hotkey] No-Recoil STANDBY"));
+            ? QStringLiteral("[Hotkey] Mouse Macro ARMED (%1 • %2)").arg(m_currentPresetName, eng.activeScope())
+            : QStringLiteral("[Hotkey] Mouse Macro STANDBY"));
     } else if (action == QStringLiteral("next_preset")) {
         selectAdjacentPreset(1);
     } else if (action == QStringLiteral("prev_preset")) {
@@ -955,7 +1019,7 @@ void RecoilStudioWidget::onActiveKeymapChanged(const QString &keymapFileName)
     if (!linkedPreset.isEmpty() && linkedPreset != m_currentPresetName
         && m_store.config().presets.contains(linkedPreset)) {
         refreshPresetList(linkedPreset);
-        emit statusLogRequested(QStringLiteral("[No-Recoil] Auto-switched preset -> '%1' (linked to %2).")
+        emit statusLogRequested(QStringLiteral("[Mouse Macro] Auto-switched preset -> '%1' (linked to %2).")
                                     .arg(linkedPreset, m_activeKeymapFile));
     }
 }

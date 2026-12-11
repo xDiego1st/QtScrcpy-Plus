@@ -20,7 +20,7 @@
             "comment": "Tembak",
             "key": "LeftButton",
             "pos": {
-                "x": 0.88,
+                "x": 0.85,
                 "y": 0.75
             },
             "switchMap": false,
@@ -41,17 +41,7 @@
             "key": "Key_Space",
             "pos": {
                 "x": 0.94,
-                "y": 0.72
-            },
-            "switchMap": false,
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "Jongkok",
-            "key": "Key_C",
-            "pos": {
-                "x": 0.8498,
-                "y": 0.9198
+                "y": 0.69
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -61,7 +51,7 @@
             "key": "Key_Z",
             "pos": {
                 "x": 0.92,
-                "y": 0.87
+                "y": 0.88
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -70,8 +60,8 @@
             "comment": "Reload",
             "key": "Key_R",
             "pos": {
-                "x": 0.77,
-                "y": 0.82
+                "x": 0.78,
+                "y": 0.84
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -81,16 +71,6 @@
             "key": "Key_Q",
             "pos": {
                 "x": 0.87,
-                "y": 0.367
-            },
-            "switchMap": false,
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "Special Skill (Q)",
-            "key": "Key_E",
-            "pos": {
-                "x": 0.945,
                 "y": 0.367
             },
             "switchMap": false,
@@ -122,16 +102,6 @@
             "pos": {
                 "x": 0.26,
                 "y": 0.21
-            },
-            "switchMap": false,
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "Deploy",
-            "key": "Key_X",
-            "pos": {
-                "x": 0.883,
-                "y": 0.909
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -180,8 +150,8 @@
             "comment": "Sub Weapon Slot",
             "key": "Key_2",
             "pos": {
-                "x": 0.5331,
-                "y": 0.9268
+                "x": 0.5305,
+                "y": 0.9188
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -198,7 +168,7 @@
         },
         {
             "comment": "Drop Out From Vehicle",
-            "key": "Key_F",
+            "key": "Key_Y",
             "pos": {
                 "x": 0.9144,
                 "y": 0.2667
@@ -212,16 +182,6 @@
             "pos": {
                 "x": 0.3562,
                 "y": 0.7242
-            },
-            "switchMap": false,
-            "type": "KMT_CLICK"
-        },
-        {
-            "comment": "Health Pack",
-            "key": "Key_X",
-            "pos": {
-                "x": 0.9521,
-                "y": 0.3722
             },
             "switchMap": false,
             "type": "KMT_CLICK"
@@ -242,6 +202,26 @@
             "pos": {
                 "x": 0.6981,
                 "y": 0.3511
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "Jongkok",
+            "key": "Key_C",
+            "pos": {
+                "x": 0.8454,
+                "y": 0.934
+            },
+            "switchMap": false,
+            "type": "KMT_CLICK"
+        },
+        {
+            "comment": "Key E",
+            "key": "Key_E",
+            "pos": {
+                "x": 0.9432,
+                "y": 0.3587
             },
             "switchMap": false,
             "type": "KMT_CLICK"

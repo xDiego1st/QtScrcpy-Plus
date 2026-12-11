@@ -75,6 +75,9 @@ void RecoilEngine::setArmed(bool armed)
         m_burstMs = 0.0;
         m_accX = 0.0;
         m_accY = 0.0;
+#ifdef Q_OS_MACOS
+        MacOSRecoilBackend::instance().setFiringState(false);
+#endif
     }
     emit hudStateChanged();
     emit telemetryUpdated(snapshot());
@@ -91,6 +94,9 @@ void RecoilEngine::setDryRun(bool dryRun)
     m_dryRun = dryRun;
     if (dryRun) {
         m_backendMode = QStringLiteral("dry_run");
+#ifdef Q_OS_MACOS
+        MacOSRecoilBackend::instance().setFiringState(false);
+#endif
     } else if (m_backendMode == QStringLiteral("dry_run")) {
         m_backendMode = QStringLiteral("auto");
     }
@@ -440,7 +446,7 @@ void RecoilEngine::onTick()
         if (m_firing) {
             m_firing = false;
 #ifdef Q_OS_MACOS
-            MacOSRecoilBackend::instance().resetAccumulator();
+            MacOSRecoilBackend::instance().setFiringState(false);
 #endif
             emit hudStateChanged();
         }
@@ -457,7 +463,7 @@ void RecoilEngine::onTick()
             m_accX = 0.0;
             m_accY = 0.0;
 #ifdef Q_OS_MACOS
-            MacOSRecoilBackend::instance().resetAccumulator();
+            MacOSRecoilBackend::instance().setFiringState(false);
 #endif
             emit hudStateChanged();
         }
@@ -475,6 +481,15 @@ void RecoilEngine::onTick()
         m_totalPulledY = 0.0;
         m_liveTrail.clear();
         m_liveTrail.push_back(QPointF(0.0, 0.0));
+#ifdef Q_OS_MACOS
+        const bool inDirectTouch = (m_gameModeQuery && m_gameModeQuery());
+        const bool useQuartz = !m_dryRun && !m_virtualFire
+            && (m_backendMode == QStringLiteral("macos_quartz")
+                || (m_backendMode == QStringLiteral("auto") && !inDirectTouch));
+        MacOSRecoilBackend::instance().setDirectTouchBypass(
+            inDirectTouch && m_backendMode != QStringLiteral("macos_quartz"));
+        MacOSRecoilBackend::instance().setFiringState(useQuartz);
+#endif
         emit hudStateChanged();
     }
 
@@ -529,7 +544,7 @@ void RecoilEngine::onTick()
     m_liveTrail.push_back(QPointF(m_totalPulledX, m_totalPulledY));
 
     if (!m_dryRun && m_backendMode != QStringLiteral("dry_run") && !m_virtualFire && m_dispatcher) {
-        m_dispatcher(emitDx, emitDy);
+        m_dispatcher(emitDx, emitDy, lmb, rmb);
     }
 }
 

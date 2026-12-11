@@ -23,12 +23,12 @@ struct RecoilPreset {
     QString category = QStringLiteral("General");
     QString description;
     bool favorite = false;
-    QString triggerMode = QStringLiteral("lmb_ads"); // lmb | lmb_ads | rmb | mb4 | mb5 | always
-    double offsetY = 2.5;
+    QString triggerMode = QStringLiteral("lmb_ads"); // lmb_ads | lmb_ads_smart | lmb | rmb | mmb | mb4 | mb5 | always
+    double offsetY = 1.0;
     double offsetX = 0.0;
     double delaySec = 0.0; // 0 = smooth 10ms base
     double delayMs = 10.0;
-    int smoothing = 2; // 1..8
+    int smoothing = 1; // 1..8
     double startDelayMs = 0.0;
     double maxDurationMs = 0.0;
     double jitterX = 0.0;
@@ -80,7 +80,7 @@ struct RecoilSettings {
     QString activeScope = QStringLiteral("1x");
     QString activePreset = QStringLiteral("default");
     bool dryRun = false;
-    bool showMiniHud = true;
+    bool showMiniHud = false;
     RecoilHotkeys hotkeys;
 };
 

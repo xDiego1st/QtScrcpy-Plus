@@ -107,7 +107,7 @@ void CompanionInstaller::checkLegacyPackage(const QString &serial, bool installe
                 const bool legacyDetected = out.contains(QStringLiteral("package:"));
                 emit companionStatusUpdated(serial, installed, verName, verCode, legacyDetected);
 
-                if (installed && verCode >= kBundledVersionCode) {
+                if (installed && (!autoInstallIfMissing || verCode >= kBundledVersionCode)) {
                     launchCompanionService(serial);
                     return;
                 }
@@ -153,7 +153,7 @@ void CompanionInstaller::downloadLatestApkThenInstall(const QString &serial)
     emit progressChanged(8, QStringLiteral("Memeriksa GitHub Releases (xDiego1st/QtScrcpy-Plus)..."));
 
     QNetworkRequest req(QUrl(QString::fromLatin1(kGithubLatestReleaseApi)));
-    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.0.0");
+    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.2.0");
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(4500);
@@ -210,7 +210,7 @@ void CompanionInstaller::downloadApkFromUrl(const QString &serial, const QString
     emit progressChanged(15, QStringLiteral("Mengunduh Companion APK (%1)...").arg(tag));
 
     QNetworkRequest req{QUrl(url)};
-    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.0.0");
+    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.2.0");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(20000);
 
@@ -347,7 +347,7 @@ void CompanionInstaller::uninstallLegacyOverlay(const QString &serial)
 void CompanionInstaller::checkLatestGithubRelease()
 {
     QNetworkRequest req(QUrl(QString::fromLatin1(kGithubLatestReleaseApi)));
-    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.0.0");
+    req.setRawHeader("User-Agent", "QtScrcpy-Plus/1.2.0");
     req.setRawHeader("Accept", "application/vnd.github+json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(6000);

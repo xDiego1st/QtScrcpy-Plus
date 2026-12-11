@@ -35,6 +35,7 @@ class QProgressBar;
 class QTableWidget;
 class QTabWidget;
 class QDialog;
+class KeymapRadarWidget;
 namespace UniversalInput { class KeyCaptureButton; }
 namespace Recoil { class RecoilStudioWidget; }
 namespace Companion { class CompanionInstaller; class OverlaySyncBridge; }
@@ -124,10 +125,14 @@ private:
     void showPortEditMenu(const QPoint &pos);
     void syncPresetLevelToUi();
 
-    // Studio UI, Themes, Tooltips & Emulator Pro controls
+    // Studio UI, Themes, Tooltips & 6-Tab Workspace Builders
     QWidget *createStudioHeaderUi();
     void polishAndReflowLayouts();
-    void initEmulatorProTab(QWidget *parent);
+    void initGeneralTab(QWidget *parent);
+    void initDisplayTab(QWidget *parent);
+    void initKeymapTab(QWidget *parent);
+    void initMobileTab(QWidget *parent);
+    void initAdvancedTab(QWidget *parent);
     void setupRichTooltips();
     void applyUltraSmoothPhonePreset();
     void applyHdMirrorPreset();
@@ -145,7 +150,10 @@ private:
     void updateConnectionDoctorBadges();
     void refreshKeymapNodesTable();
     void addOrUpdateKeymapNode(bool updateSelected);
+    void duplicateSelectedKeymapNode();
     void deleteSelectedKeymapNode();
+    void resetKeymapNodeEditor();
+    void syncRadarFromEditor();
     void startRemoteKeyCaptureForPhone();
     void stopRemoteKeyCaptureForPhone();
     QPointer<qsc::IDevice> findActiveGameDevice() const;
@@ -179,6 +187,7 @@ private:
     QCheckBox *m_vdSystemDecorationsCheck = nullptr;
     QCheckBox *m_vdDestroyContentCheck = nullptr;
     QCheckBox *m_keepActiveCheck = nullptr;
+    QWidget *m_startAppRowWidget = nullptr;
     QComboBox *m_startAppBox = nullptr;
     QPushButton *m_refreshAppsBtn = nullptr;
     QMenu *m_menu;
@@ -225,14 +234,21 @@ private:
     bool m_companionInstalled = false;
     QString m_companionVerText;
 
-    // Universal Keymap Button Manager & Remote Live Capture
+    // Universal Keymap Button Manager, 16:9 Screen Radar & Remote Live Capture
     QSet<QString> m_connectedSerials;
+    QLineEdit *m_kmSearchEdit = nullptr;
+    QComboBox *m_kmFilterTypeBox = nullptr;
+    QLabel *m_kmCountBadge = nullptr;
     QTableWidget *m_keymapNodesTable = nullptr;
+    KeymapRadarWidget *m_keymapRadar = nullptr;
     QLineEdit *m_kmNodeCommentEdit = nullptr;
     QComboBox *m_kmNodeTypeBox = nullptr;
     UniversalInput::KeyCaptureButton *m_kmNodeKeyBtn = nullptr;
     QDoubleSpinBox *m_kmNodeXSpin = nullptr;
     QDoubleSpinBox *m_kmNodeYSpin = nullptr;
+    QWidget *m_kmDragEndWidget = nullptr;
+    QDoubleSpinBox *m_kmNodeEndXSpin = nullptr;
+    QDoubleSpinBox *m_kmNodeEndYSpin = nullptr;
     bool m_remoteCaptureActive = false;
     QTimer m_remoteCaptureTimeout;
 };

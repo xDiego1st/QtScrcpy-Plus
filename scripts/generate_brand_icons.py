@@ -331,13 +331,13 @@ def render_brand_banner(out_path: Path) -> None:
     Quartz.CGContextSetStrokeColorWithColor(ctx, rgba(56, 189, 248, 0.65))
     Quartz.CGContextSetLineWidth(ctx, 1.4)
     Quartz.CGContextStrokePath(ctx)
-    draw_text_ns(ctx, "v1.1.3  •  by xDiego1st", 368, 253, 15, True, 56, 189, 248)
+    draw_text_ns(ctx, "v1.2.0  •  by xDiego1st", 368, 253, 15, True, 56, 189, 248)
 
     # Main Title
     draw_text_ns(ctx, "QtScrcpy Plus", 342, 168, 62, True, 241, 245, 249)
     draw_text_ns(
         ctx,
-        "All-in-One Low-Latency Android Gaming Mirror, Native No-Recoil Studio & Companion HUD",
+        "All-in-One Low-Latency Android Gaming Mirror, Mouse Macro Studio & 16:9 Keymap Radar",
         345,
         130,
         20,
@@ -349,9 +349,9 @@ def render_brand_banner(out_path: Path) -> None:
 
     # Feature chips row
     chips = [
-        ("⚡ 0-Latency Touch Recoil", (56, 189, 248)),
-        ("📱 Auto-ADB Companion APK", (52, 211, 153)),
-        ("🎯 2-Way Live Keymap HUD", (56, 189, 248)),
+        ("⚡ Hybrid Mouse Macro", (56, 189, 248)),
+        ("🎯 16:9 Keymap Radar", (52, 211, 153)),
+        ("📱 Companion USB Sync", (56, 189, 248)),
         ("🍎 VideoToolbox + Metal", (52, 211, 153)),
     ]
     cx_pos = 345.0

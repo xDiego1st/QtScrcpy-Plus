@@ -1,11 +1,21 @@
 #ifndef MACOSRECOILBACKEND_H
 #define MACOSRECOILBACKEND_H
 
+#include <QString>
 #include <QtGlobal>
 
 #ifdef Q_OS_MACOS
 
 namespace Recoil {
+
+struct CursorTestResult {
+    bool moved = false;
+    double actualDx = 0.0;
+    double actualDy = 0.0;
+    bool accessibilityTrusted = false;
+    bool eventTapActive = false;
+    QString message;
+};
 
 class MacOSRecoilBackend
 {
@@ -18,11 +28,17 @@ public:
     bool isMouseButtonDown(int buttonIndex) const;
     bool isShiftDown() const;
 
+    bool isAccessibilityTrusted() const;
     bool canPostEvents() const;
     bool canListenGlobalKeys() const;
+    bool isEventTapActive() const;
     void requestPermissions();
+    bool ensureEventTap();
 
-    bool moveCursorRelativeFloat(double dx, double dy, bool lmbDown);
+    void setFiringState(bool active);
+    void setDirectTouchBypass(bool bypass);
+    bool queueRecoil(double dx, double dy, bool lmbDown, bool rmbDown, bool deltaOnlyLock = false);
+    CursorTestResult testCursorMove(int dy = 25);
     void resetAccumulator();
 
 private:

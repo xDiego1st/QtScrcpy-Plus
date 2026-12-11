@@ -199,10 +199,10 @@ QTabBar::tab {
     border-bottom: none;
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
-    padding: 8px 16px;
-    margin-right: 6px;
+    padding: 8px 14px;
+    margin-right: 5px;
     font-weight: 600;
-    min-width: 82px;
+    min-width: 72px;
 }
 
 QTabBar::tab:hover {
@@ -323,6 +323,53 @@ QListWidget::item:selected {
     background-color: %ACCENT_SOFT%;
     color: %ACCENT%;
     font-weight: 600;
+}
+
+/* Studio Tables */
+QTableWidget {
+    background-color: %SURFACE_ALT%;
+    alternate-background-color: %SURFACE%;
+    color: %TEXT%;
+    border: 1px solid %BORDER%;
+    border-radius: 8px;
+    gridline-color: %BORDER_SOFT%;
+    selection-background-color: %ACCENT_SOFT%;
+    selection-color: %ACCENT%;
+}
+
+QTableWidget::item {
+    padding: 6px 10px;
+    border-bottom: 1px solid %BORDER_SOFT%;
+}
+
+QTableWidget::item:hover {
+    background-color: %SURFACE_HOVER%;
+}
+
+QTableWidget::item:selected {
+    background-color: %ACCENT_SOFT%;
+    color: %ACCENT%;
+    font-weight: 600;
+}
+
+QHeaderView::section {
+    background-color: %SURFACE%;
+    color: %MUTED%;
+    border: none;
+    border-bottom: 1px solid %BORDER%;
+    border-right: 1px solid %BORDER_SOFT%;
+    padding: 7px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+QHeaderView::section:last {
+    border-right: none;
+}
+
+QTableCornerButton::section {
+    background-color: %SURFACE%;
+    border: none;
 }
 
 /* Buttons */

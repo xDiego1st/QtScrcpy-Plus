@@ -18,6 +18,7 @@ class QListWidget;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
+class QTimer;
 
 namespace Recoil {
 
@@ -58,6 +59,7 @@ private:
     void syncHotkeysToEngine();
     void syncPresetHotkeysToEngine();
     void updateCustomTriggerVisibility();
+    void refreshMacPermissionUi();
 
     RecoilConfigStore m_store;
     QString m_currentPresetName;
@@ -72,6 +74,8 @@ private:
     QComboBox *m_injectModeBox = nullptr;
     QCheckBox *m_miniHudCheck = nullptr;
     QPushButton *m_macPermBtn = nullptr;
+    QPushButton *m_macTestCursorBtn = nullptr;
+    QTimer *m_permRefreshTimer = nullptr;
     QPushButton *m_popOutBtn = nullptr;
 
     // Left armory

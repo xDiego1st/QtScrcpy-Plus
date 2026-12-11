@@ -19,7 +19,7 @@ class RecoilEngine : public QObject
 {
     Q_OBJECT
 public:
-    using DeltaDispatchFn = std::function<void(double dx, double dy)>;
+    using DeltaDispatchFn = std::function<void(double dx, double dy, bool lmbDown, bool rmbDown)>;
 
     static RecoilEngine &instance();
 
@@ -97,7 +97,7 @@ private:
     bool m_armed = false;
     bool m_dryRun = false;
     QString m_backendMode = QStringLiteral("auto"); // auto | direct_touch | macos_quartz | dry_run
-    bool m_showMiniHud = true;
+    bool m_showMiniHud = false;
     double m_globalSens = 1.0;
     QString m_scope = QStringLiteral("1x");
     bool m_virtualFire = false;

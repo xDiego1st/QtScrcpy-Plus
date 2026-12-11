@@ -231,8 +231,8 @@ void ToolForm::applyTooltips()
 {
     if (m_nrtuiBtn) {
         m_nrtuiBtn->setToolTip(makeToolTip(
-            QStringLiteral("⚡ NRTUI No-Recoil Studio"),
-            QStringLiteral("Klik: Buka jendela floating NRTUI di samping layar game • Shift+Klik: Arm/Disarm cepat (F1).")));
+            QStringLiteral("⚡ Mouse Macro"),
+            QStringLiteral("Klik: Buka jendela floating Mouse Macro di samping layar game • Shift+Klik: Arm/Disarm cepat (F1).")));
     }
     ui->fullScreenBtn->setToolTip(makeToolTip(QStringLiteral("Layar Penuh (Ctrl+F)"), QStringLiteral("Masuk atau keluar mode fullscreen stream.")));
     ui->rotateBtn->setToolTip(makeToolTip(QStringLiteral("Putar Layar (Ctrl+R)"), QStringLiteral("Ubah orientasi layar HP (portrait / landscape).")));

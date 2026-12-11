@@ -5,6 +5,8 @@
 #import <Cocoa/Cocoa.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <pthread/qos.h>
+#include <unistd.h>
 
 #include <QAbstractSpinBox>
 #include <QApplication>
@@ -14,14 +16,35 @@
 #include <QTextEdit>
 #include <QUrl>
 #include <QWidget>
+
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
+#include <thread>
 
 #include "recoilengine.h"
 
 namespace Recoil {
 
 namespace {
+
+constexpr int64_t kMagicUserData = 0x4E525433LL; // "NRT3" tag for our synthetic events
+constexpr CGEventField kFieldUnaccelX = static_cast<CGEventField>(170);
+constexpr CGEventField kFieldUnaccelY = static_cast<CGEventField>(171);
+
+double monotonicSec()
+{
+    using Clock = std::chrono::steady_clock;
+    return std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+}
+
+int truncEps(double v)
+{
+    return static_cast<int>(std::trunc(v + (v >= 0.0 ? 1e-9 : -1e-9)));
+}
 
 int qtKeyFromMacKeyCode(unsigned short kc)
 {
@@ -226,7 +249,7 @@ void dispatchNSEventToRecoilEngine(NSEvent *ev, bool isLocal)
         const int qtKey = qtKeyFromMacKeyCode(kc);
         if (qtKey == 0) return;
 
-        // When typing inside a text box or spinbox, allow function keys (F1-F20) but ignore normal keys
+        // When typing inside a text box or spinbox, allow function keys (F1-F24) but ignore normal keys
         const bool isFuncKey = (qtKey >= Qt::Key_F1 && qtKey <= Qt::Key_F24);
         if (isLocal && !isFuncKey && isTextEditingFocusWidget()) {
             return;
@@ -256,35 +279,273 @@ void dispatchNSEventToRecoilEngine(NSEvent *ev, bool isLocal)
     }
 }
 
-int truncEps(double v)
-{
-    return static_cast<int>(std::trunc(v + (v >= 0.0 ? 1e-9 : -1e-9)));
-}
+struct DesktopBounds {
+    double minX = 0.0;
+    double minY = 0.0;
+    double maxX = 1920.0;
+    double maxY = 1080.0;
+};
 
-void computeDesktopBounds(double &minX, double &minY, double &maxX, double &maxY)
+DesktopBounds queryDesktopBounds()
 {
+    DesktopBounds b;
     CGDirectDisplayID displays[16];
     uint32_t count = 0;
     if (CGGetActiveDisplayList(16, displays, &count) == kCGErrorSuccess && count > 0) {
-        minX = 1e9;
-        minY = 1e9;
-        maxX = -1e9;
-        maxY = -1e9;
+        b.minX = 1e9;
+        b.minY = 1e9;
+        b.maxX = -1e9;
+        b.maxY = -1e9;
         for (uint32_t i = 0; i < count; ++i) {
             const CGRect r = CGDisplayBounds(displays[i]);
-            if (r.origin.x < minX) minX = r.origin.x;
-            if (r.origin.y < minY) minY = r.origin.y;
-            if (r.origin.x + r.size.width - 1.0 > maxX) maxX = r.origin.x + r.size.width - 1.0;
-            if (r.origin.y + r.size.height - 1.0 > maxY) maxY = r.origin.y + r.size.height - 1.0;
+            if (r.origin.x < b.minX) b.minX = r.origin.x;
+            if (r.origin.y < b.minY) b.minY = r.origin.y;
+            if (r.origin.x + r.size.width - 1.0 > b.maxX) b.maxX = r.origin.x + r.size.width - 1.0;
+            if (r.origin.y + r.size.height - 1.0 > b.maxY) b.maxY = r.origin.y + r.size.height - 1.0;
         }
-        return;
+        return b;
     }
     const CGRect mainR = CGDisplayBounds(CGMainDisplayID());
-    minX = mainR.origin.x;
-    minY = mainR.origin.y;
-    maxX = mainR.origin.x + mainR.size.width - 1.0;
-    maxY = mainR.origin.y + mainR.size.height - 1.0;
+    b.minX = mainR.origin.x;
+    b.minY = mainR.origin.y;
+    b.maxX = mainR.origin.x + mainR.size.width - 1.0;
+    b.maxY = mainR.origin.y + mainR.size.height - 1.0;
+    return b;
 }
+
+bool queryCursorLocation(CGPoint &outPt)
+{
+    CGEventRef ev = CGEventCreate(nullptr);
+    if (!ev) {
+        return false;
+    }
+    outPt = CGEventGetLocation(ev);
+    CFRelease(ev);
+    return true;
+}
+
+struct FusedHwStep {
+    bool valid = false;
+    double nx = 0.0;
+    double ny = 0.0;
+    int outDx = 0;
+    int outDy = 0;
+    int ix = 0;
+    int iy = 0;
+    bool deltaOnly = false;
+};
+
+struct TimerStep {
+    bool valid = false;
+    double nx = 0.0;
+    double ny = 0.0;
+    int intDx = 0;
+    int intDy = 0;
+    bool deltaOnly = false;
+};
+
+class CursorFusionState
+{
+public:
+    static constexpr double kHwYieldWindowSec = 0.020;
+
+    void setFiring(bool firing, bool hasAnchor, CGPoint anchorPos)
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        if (firing) {
+            const bool wasActive = m_active;
+            m_active = true;
+            if (!wasActive) {
+                m_pendingRx = 0.0;
+                m_pendingRy = 0.0;
+                m_deltaRemX = 0.0;
+                m_deltaRemY = 0.0;
+                m_disassociatedStreak = 0;
+                if (hasAnchor) {
+                    m_curX = anchorPos.x;
+                    m_curY = anchorPos.y;
+                    m_lastHwRawX = m_curX;
+                    m_lastHwRawY = m_curY;
+                    m_hasLastHwRaw = true;
+                    m_anchored = true;
+                } else {
+                    m_anchored = false;
+                    m_hasLastHwRaw = false;
+                }
+            }
+        } else {
+            m_active = false;
+            m_anchored = false;
+            m_hasLastHwRaw = false;
+            m_disassociatedStreak = 0;
+            m_pendingRx = 0.0;
+            m_pendingRy = 0.0;
+            m_deltaRemX = 0.0;
+            m_deltaRemY = 0.0;
+        }
+    }
+
+    void onIdleHwMove(double hwX, double hwY, double nowSec)
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        m_curX = hwX;
+        m_curY = hwY;
+        m_lastHwRawX = hwX;
+        m_lastHwRawY = hwY;
+        m_hasLastHwRaw = true;
+        m_anchored = false;
+        m_lastHwTs = nowSec;
+    }
+
+    FusedHwStep fuseHardwareEvent(double hwX, double hwY, int hwDx, int hwDy,
+                                  const DesktopBounds &bounds, bool forceDeltaOnly,
+                                  double nowSec)
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        FusedHwStep out;
+
+        if (m_hasLastHwRaw && (std::abs(hwDx) + std::abs(hwDy)) >= 2) {
+            if (std::fabs(hwX - m_lastHwRawX) < 0.01 && std::fabs(hwY - m_lastHwRawY) < 0.01) {
+                m_disassociatedStreak = qMin(10, m_disassociatedStreak + 1);
+            } else {
+                m_disassociatedStreak = 0;
+            }
+        }
+
+        m_lastHwRawX = hwX;
+        m_lastHwRawY = hwY;
+        m_hasLastHwRaw = true;
+        m_lastHwTs = nowSec;
+        m_anchored = false;
+
+        const int ix = qBound(-6, truncEps(m_pendingRx), 6);
+        const int iy = qBound(-6, truncEps(m_pendingRy), 6);
+        if (ix == 0 && iy == 0) {
+            return out;
+        }
+
+        m_pendingRx -= static_cast<double>(ix);
+        m_pendingRy -= static_cast<double>(iy);
+
+        out.valid = true;
+        out.ix = ix;
+        out.iy = iy;
+        out.outDx = hwDx + ix;
+        out.outDy = hwDy + iy;
+        out.deltaOnly = forceDeltaOnly || (m_disassociatedStreak >= 2);
+        if (out.deltaOnly) {
+            out.nx = hwX;
+            out.ny = hwY;
+            return out;
+        }
+
+        out.nx = qBound(bounds.minX, hwX + static_cast<double>(ix), bounds.maxX);
+        out.ny = qBound(bounds.minY, hwY + static_cast<double>(iy), bounds.maxY);
+        m_lastHwRawX = out.nx;
+        m_lastHwRawY = out.ny;
+        return out;
+    }
+
+    TimerStep queueOrStepTimer(double rx, double ry, double quantum,
+                               bool hasOsPos, CGPoint osPos,
+                               const DesktopBounds &bounds, bool forceDeltaOnly,
+                               bool tapRunning, double nowSec)
+    {
+        std::lock_guard<std::mutex> lk(m_mtx);
+        TimerStep out;
+
+        m_pendingRx = qBound(-32.0, m_pendingRx + rx, 32.0);
+        m_pendingRy = qBound(-32.0, m_pendingRy + ry, 32.0);
+
+        // Single-writer yield rule: let the active hardware CGEventTap apply queued macro deltas
+        if (tapRunning && (nowSec - m_lastHwTs) < kHwYieldWindowSec) {
+            return out;
+        }
+
+        const double q = (quantum >= 0.25) ? quantum : 0.5;
+        const int qx = truncEps(m_pendingRx / q);
+        const int qy = truncEps(m_pendingRy / q);
+        if (qx == 0 && qy == 0) {
+            return out;
+        }
+
+        const double stepX = static_cast<double>(qx) * q;
+        const double stepY = static_cast<double>(qy) * q;
+        m_pendingRx -= stepX;
+        m_pendingRy -= stepY;
+
+        m_deltaRemX += stepX;
+        m_deltaRemY += stepY;
+        const int intDx = truncEps(m_deltaRemX);
+        const int intDy = truncEps(m_deltaRemY);
+        m_deltaRemX -= static_cast<double>(intDx);
+        m_deltaRemY -= static_cast<double>(intDy);
+
+        if (forceDeltaOnly) {
+            if (intDx == 0 && intDy == 0) {
+                return out;
+            }
+            out.valid = true;
+            out.nx = hasOsPos ? osPos.x : m_lastHwRawX;
+            out.ny = hasOsPos ? osPos.y : m_lastHwRawY;
+            out.intDx = intDx;
+            out.intDy = intDy;
+            out.deltaOnly = true;
+            return out;
+        }
+
+        if (!m_anchored) {
+            if (hasOsPos) {
+                m_curX = osPos.x;
+                m_curY = osPos.y;
+            } else if (m_hasLastHwRaw) {
+                m_curX = m_lastHwRawX;
+                m_curY = m_lastHwRawY;
+            }
+            m_anchored = true;
+        } else if (hasOsPos) {
+            if (!tapRunning) {
+                if (std::fabs(osPos.x - m_curX) > 2.5 || std::fabs(osPos.y - m_curY) > 2.5) {
+                    m_curX = osPos.x;
+                    m_curY = osPos.y;
+                    return out;
+                }
+            } else {
+                if (std::fabs(osPos.x - m_curX) > 1.5 || std::fabs(osPos.y - m_curY) > 1.5) {
+                    m_curX = osPos.x;
+                    m_curY = osPos.y;
+                }
+            }
+        }
+
+        m_curX = qBound(bounds.minX, m_curX + stepX, bounds.maxX);
+        m_curY = qBound(bounds.minY, m_curY + stepY, bounds.maxY);
+
+        out.valid = true;
+        out.nx = m_curX;
+        out.ny = m_curY;
+        out.intDx = intDx;
+        out.intDy = intDy;
+        out.deltaOnly = false;
+        return out;
+    }
+
+private:
+    std::mutex m_mtx;
+    bool m_active = false;
+    bool m_anchored = false;
+    double m_curX = 0.0;
+    double m_curY = 0.0;
+    double m_pendingRx = 0.0;
+    double m_pendingRy = 0.0;
+    double m_deltaRemX = 0.0;
+    double m_deltaRemY = 0.0;
+    double m_lastHwTs = 0.0;
+    double m_lastHwRawX = 0.0;
+    double m_lastHwRawY = 0.0;
+    bool m_hasLastHwRaw = false;
+    int m_disassociatedStreak = 0;
+};
 
 } // namespace
 
@@ -292,11 +553,197 @@ struct MacOSRecoilBackend::Impl {
     id localMonitor = nil;
     id globalMonitor = nil;
     CGEventSourceRef eventSource = nullptr;
-    double accX = 0.0;
-    double accY = 0.0;
-    double deltaRemX = 0.0;
-    double deltaRemY = 0.0;
     double subpixelQuantum = 0.5;
+
+    CursorFusionState fusion;
+    std::atomic<bool> firingActive{false};
+    std::atomic<bool> directTouchBypass{false};
+    std::atomic<bool> deltaOnlyLock{false};
+    std::atomic<bool> tapRunning{false};
+    std::atomic<bool> closed{false};
+
+    std::mutex boundsMutex;
+    DesktopBounds cachedBounds;
+    double boundsUpdatedSec = 0.0;
+
+    std::mutex tapMutex;
+    CFMachPortRef tapPort = nullptr;
+    CFRunLoopRef tapRunLoop = nullptr;
+    std::thread tapThread;
+    std::condition_variable tapReadyCv;
+    bool tapReadySignaled = false;
+
+    DesktopBounds getBounds(bool forceRefresh = false)
+    {
+        std::lock_guard<std::mutex> lk(boundsMutex);
+        const double now = monotonicSec();
+        if (forceRefresh || boundsUpdatedSec <= 0.0 || (now - boundsUpdatedSec) >= 5.0) {
+            cachedBounds = queryDesktopBounds();
+            boundsUpdatedSec = now;
+        }
+        return cachedBounds;
+    }
+
+    static CGEventRef tapCallback(CGEventTapProxy /*proxy*/, CGEventType type,
+                                  CGEventRef event, void *userInfo)
+    {
+        auto *self = static_cast<Impl *>(userInfo);
+        if (!self) {
+            return event;
+        }
+
+        if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+            if (self->tapPort && !self->closed.load(std::memory_order_relaxed)) {
+                CGEventTapEnable(self->tapPort, true);
+            }
+            return event;
+        }
+
+        if (!event) {
+            return event;
+        }
+        if (type != kCGEventMouseMoved
+            && type != kCGEventLeftMouseDragged
+            && type != kCGEventRightMouseDragged
+            && type != kCGEventOtherMouseDragged) {
+            return event;
+        }
+
+        // Instant <1us passthrough when Direct Touch (~) is active or event is our synthetic packet
+        if (self->directTouchBypass.load(std::memory_order_relaxed)) {
+            return event;
+        }
+        if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kMagicUserData) {
+            return event;
+        }
+
+        const CGPoint hwLoc = CGEventGetLocation(event);
+        const double nowSec = monotonicSec();
+
+        if (!self->firingActive.load(std::memory_order_relaxed)) {
+            self->fusion.onIdleHwMove(hwLoc.x, hwLoc.y, nowSec);
+            return event;
+        }
+
+        const int hwDx = static_cast<int>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaX));
+        const int hwDy = static_cast<int>(CGEventGetIntegerValueField(event, kCGMouseEventDeltaY));
+        const DesktopBounds bounds = self->getBounds(false);
+        const bool forceDelta = self->deltaOnlyLock.load(std::memory_order_relaxed);
+        const FusedHwStep fused = self->fusion.fuseHardwareEvent(
+            hwLoc.x, hwLoc.y, hwDx, hwDy, bounds, forceDelta, nowSec);
+
+        if (!fused.valid) {
+            return event;
+        }
+
+        const int64_t hwUdx = CGEventGetIntegerValueField(event, kFieldUnaccelX);
+        const int64_t hwUdy = CGEventGetIntegerValueField(event, kFieldUnaccelY);
+        const int64_t outUdx = hwUdx + static_cast<int64_t>(fused.ix);
+        const int64_t outUdy = hwUdy + static_cast<int64_t>(fused.iy);
+
+        if (fused.deltaOnly) {
+            CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, static_cast<int64_t>(fused.outDx));
+            CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, static_cast<int64_t>(fused.outDy));
+            CGEventSetIntegerValueField(event, kFieldUnaccelX, outUdx);
+            CGEventSetIntegerValueField(event, kFieldUnaccelY, outUdy);
+            return event;
+        }
+
+        const CGMouseButton btn = static_cast<CGMouseButton>(
+            CGEventGetIntegerValueField(event, kCGMouseEventButtonNumber));
+        const CGEventFlags flags = CGEventGetFlags(event);
+        const int64_t evNum = CGEventGetIntegerValueField(event, kCGMouseEventNumber);
+        const int64_t clickState = CGEventGetIntegerValueField(event, kCGMouseEventClickState);
+        const CGPoint target = CGPointMake(fused.nx, fused.ny);
+
+        CGWarpMouseCursorPosition(target);
+        CGAssociateMouseAndMouseCursorPosition(true);
+
+        CGEventRef synth = CGEventCreateMouseEvent(self->eventSource, type, target, btn);
+        if (!synth) {
+            return event;
+        }
+
+        CGEventSetFlags(synth, flags);
+        CGEventSetIntegerValueField(synth, kCGMouseEventNumber, evNum);
+        CGEventSetIntegerValueField(synth, kCGMouseEventClickState, clickState);
+        CGEventSetIntegerValueField(synth, kCGMouseEventDeltaX, static_cast<int64_t>(fused.outDx));
+        CGEventSetIntegerValueField(synth, kCGMouseEventDeltaY, static_cast<int64_t>(fused.outDy));
+        CGEventSetIntegerValueField(synth, kFieldUnaccelX, outUdx);
+        CGEventSetIntegerValueField(synth, kFieldUnaccelY, outUdy);
+        CGEventSetIntegerValueField(synth, kCGEventSourceUserData, kMagicUserData);
+        CGEventPost(kCGHIDEventTap, synth);
+        CFRelease(synth);
+        return nullptr;
+    }
+
+    void runTapLoop()
+    {
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+        CFRunLoopSourceRef source = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(tapMutex);
+            if (!tapPort || closed.load(std::memory_order_relaxed)) {
+                tapReadySignaled = true;
+                tapReadyCv.notify_all();
+                return;
+            }
+            source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tapPort, 0);
+            if (!source) {
+                tapReadySignaled = true;
+                tapReadyCv.notify_all();
+                return;
+            }
+            tapRunLoop = CFRunLoopGetCurrent();
+            CFRunLoopAddSource(tapRunLoop, source, kCFRunLoopCommonModes);
+            CGEventTapEnable(tapPort, true);
+            tapRunning.store(true, std::memory_order_release);
+            tapReadySignaled = true;
+            tapReadyCv.notify_all();
+        }
+
+        CFRunLoopRun();
+
+        {
+            std::lock_guard<std::mutex> lk(tapMutex);
+            tapRunning.store(false, std::memory_order_release);
+            tapRunLoop = nullptr;
+        }
+        if (source) {
+            CFRelease(source);
+        }
+    }
+
+    void stopEventTap()
+    {
+        std::thread toJoin;
+        {
+            std::lock_guard<std::mutex> lk(tapMutex);
+            if (tapPort) {
+                CGEventTapEnable(tapPort, false);
+                CFMachPortInvalidate(tapPort);
+            }
+            if (tapRunLoop) {
+                CFRunLoopStop(tapRunLoop);
+            }
+            if (tapThread.joinable()) {
+                toJoin = std::move(tapThread);
+            }
+        }
+        if (toJoin.joinable()) {
+            toJoin.join();
+        }
+        {
+            std::lock_guard<std::mutex> lk(tapMutex);
+            if (tapPort) {
+                CFRelease(tapPort);
+                tapPort = nullptr;
+            }
+            tapRunning.store(false, std::memory_order_release);
+            tapReadySignaled = false;
+        }
+    }
 };
 
 MacOSRecoilBackend &MacOSRecoilBackend::instance()
@@ -308,8 +755,8 @@ MacOSRecoilBackend &MacOSRecoilBackend::instance()
 MacOSRecoilBackend::MacOSRecoilBackend()
     : m_impl(new Impl)
 {
-    // Create dedicated HID event source with 0.0s suppression and PermitAllEvents
-    // so synthetic LeftMouseDragged posts never suppress physical hardware mouse drags.
+    // Dedicated HID event source with 0.0s suppression & PermitAllEvents so synthetic drags
+    // never mute physical mouse input.
     CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
     if (!src) {
         src = CGEventSourceCreate(kCGEventSourceStateCombinedSessionState);
@@ -328,11 +775,12 @@ MacOSRecoilBackend::MacOSRecoilBackend()
     }
 
     NSScreen *mainScr = [NSScreen mainScreen];
-    if (mainScr && [mainScr backingScaleFactor] >= 2.0) {
+    if (mainScr && [mainScr backingScaleFactor] >= 1.75) {
         m_impl->subpixelQuantum = 0.5;
     } else {
         m_impl->subpixelQuantum = 1.0;
     }
+    m_impl->getBounds(true);
 }
 
 MacOSRecoilBackend::~MacOSRecoilBackend()
@@ -351,6 +799,7 @@ MacOSRecoilBackend::~MacOSRecoilBackend()
 void MacOSRecoilBackend::installEventMonitors()
 {
     if (!m_impl) return;
+    m_impl->closed.store(false, std::memory_order_release);
 
     const NSEventMask mask = NSEventMaskKeyDown
                            | NSEventMaskKeyUp
@@ -376,11 +825,17 @@ void MacOSRecoilBackend::installEventMonitors()
                 dispatchNSEventToRecoilEngine(ev, false);
             }];
     }
+
+    ensureEventTap();
 }
 
 void MacOSRecoilBackend::shutdown()
 {
     if (!m_impl) return;
+    m_impl->closed.store(true, std::memory_order_release);
+    m_impl->firingActive.store(false, std::memory_order_release);
+    m_impl->stopEventTap();
+
     if (m_impl->localMonitor != nil) {
         [NSEvent removeMonitor:m_impl->localMonitor];
         m_impl->localMonitor = nil;
@@ -397,7 +852,7 @@ bool MacOSRecoilBackend::isMouseButtonDown(int buttonIndex) const
     if (buttonIndex < 0 || buttonIndex >= 32) {
         return false;
     }
-    // [NSEvent pressedMouseButtons] works system-wide on macOS without TCC Input Monitoring!
+    // [NSEvent pressedMouseButtons] works system-wide on macOS without TCC Input Monitoring
     const NSUInteger mask = [NSEvent pressedMouseButtons];
     if ((mask & (static_cast<NSUInteger>(1) << static_cast<unsigned int>(buttonIndex))) != 0) {
         return true;
@@ -419,6 +874,11 @@ bool MacOSRecoilBackend::isShiftDown() const
         || CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 60);
 }
 
+bool MacOSRecoilBackend::isAccessibilityTrusted() const
+{
+    return AXIsProcessTrusted();
+}
+
 bool MacOSRecoilBackend::canPostEvents() const
 {
     return AXIsProcessTrusted() || CGPreflightPostEventAccess();
@@ -429,76 +889,216 @@ bool MacOSRecoilBackend::canListenGlobalKeys() const
     return AXIsProcessTrusted() || CGPreflightListenEventAccess();
 }
 
+bool MacOSRecoilBackend::isEventTapActive() const
+{
+    return m_impl && m_impl->tapRunning.load(std::memory_order_acquire);
+}
+
 void MacOSRecoilBackend::requestPermissions()
 {
+    NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
     CGRequestPostEventAccess();
     CGRequestListenEventAccess();
     QDesktopServices::openUrl(QUrl(QStringLiteral("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")));
+    ensureEventTap();
+}
+
+bool MacOSRecoilBackend::ensureEventTap()
+{
+    if (!m_impl || m_impl->closed.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (m_impl->tapRunning.load(std::memory_order_acquire)) {
+        return true;
+    }
+    // Safety gate: only create an intercepting tap when Accessibility is live-trusted
+    if (!AXIsProcessTrusted()) {
+        return false;
+    }
+
+    std::unique_lock<std::mutex> lk(m_impl->tapMutex);
+    if (m_impl->tapRunning.load(std::memory_order_acquire)) {
+        return true;
+    }
+    if (m_impl->tapThread.joinable()) {
+        lk.unlock();
+        m_impl->stopEventTap();
+        lk.lock();
+    }
+
+    const CGEventMask mask = (CGEventMaskBit(kCGEventMouseMoved)
+                            | CGEventMaskBit(kCGEventLeftMouseDragged)
+                            | CGEventMaskBit(kCGEventRightMouseDragged)
+                            | CGEventMaskBit(kCGEventOtherMouseDragged));
+
+    CFMachPortRef port = CGEventTapCreate(
+        kCGHIDEventTap,
+        kCGHeadInsertEventTap,
+        kCGEventTapOptionDefault,
+        mask,
+        &Impl::tapCallback,
+        m_impl);
+    if (!port) {
+        port = CGEventTapCreate(
+            kCGSessionEventTap,
+            kCGHeadInsertEventTap,
+            kCGEventTapOptionDefault,
+            mask,
+            &Impl::tapCallback,
+            m_impl);
+    }
+    if (!port) {
+        return false;
+    }
+
+    m_impl->tapPort = port;
+    m_impl->tapReadySignaled = false;
+    Impl *implPtr = m_impl;
+    m_impl->tapThread = std::thread([implPtr]() { implPtr->runTapLoop(); });
+
+    m_impl->tapReadyCv.wait_for(lk, std::chrono::milliseconds(350), [implPtr]() {
+        return implPtr->tapReadySignaled;
+    });
+    return m_impl->tapRunning.load(std::memory_order_acquire);
+}
+
+void MacOSRecoilBackend::setFiringState(bool active)
+{
+    if (!m_impl) return;
+
+    if (active) {
+        if (!m_impl->tapRunning.load(std::memory_order_acquire) && AXIsProcessTrusted()) {
+            ensureEventTap();
+        }
+        m_impl->getBounds(true);
+        CGPoint anchor = CGPointZero;
+        const bool hasAnchor = queryCursorLocation(anchor);
+        m_impl->fusion.setFiring(true, hasAnchor, anchor);
+        m_impl->firingActive.store(true, std::memory_order_release);
+    } else {
+        m_impl->firingActive.store(false, std::memory_order_release);
+        m_impl->fusion.setFiring(false, false, CGPointZero);
+    }
+}
+
+void MacOSRecoilBackend::setDirectTouchBypass(bool bypass)
+{
+    if (!m_impl) return;
+    m_impl->directTouchBypass.store(bypass, std::memory_order_release);
 }
 
 void MacOSRecoilBackend::resetAccumulator()
 {
     if (!m_impl) return;
-    m_impl->accX = 0.0;
-    m_impl->accY = 0.0;
-    m_impl->deltaRemX = 0.0;
-    m_impl->deltaRemY = 0.0;
+    m_impl->firingActive.store(false, std::memory_order_release);
+    m_impl->fusion.setFiring(false, false, CGPointZero);
 }
 
-bool MacOSRecoilBackend::moveCursorRelativeFloat(double dx, double dy, bool lmbDown)
+bool MacOSRecoilBackend::queueRecoil(double dx, double dy, bool lmbDown, bool rmbDown, bool deltaOnlyLock)
 {
-    if (!m_impl || !canPostEvents()) {
+    if (!m_impl || m_impl->closed.load(std::memory_order_acquire)) {
         return false;
     }
 
-    const double q = (m_impl->subpixelQuantum >= 0.25) ? m_impl->subpixelQuantum : 0.5;
-    m_impl->accX = qBound(-12.0, m_impl->accX + dx, 12.0);
-    m_impl->accY = qBound(-12.0, m_impl->accY + dy, 12.0);
+    m_impl->deltaOnlyLock.store(deltaOnlyLock, std::memory_order_relaxed);
+    const bool tapRunning = m_impl->tapRunning.load(std::memory_order_acquire);
+    const DesktopBounds bounds = m_impl->getBounds(false);
 
-    const int qx = truncEps(m_impl->accX / q);
-    const int qy = truncEps(m_impl->accY / q);
-    if (qx == 0 && qy == 0) {
+    CGPoint osPos = CGPointZero;
+    const bool hasOsPos = queryCursorLocation(osPos);
+
+    const TimerStep step = m_impl->fusion.queueOrStepTimer(
+        dx, dy,
+        m_impl->subpixelQuantum,
+        hasOsPos, osPos,
+        bounds,
+        deltaOnlyLock,
+        tapRunning,
+        monotonicSec());
+
+    if (!step.valid) {
         return false;
     }
 
-    const double stepX = static_cast<double>(qx) * q;
-    const double stepY = static_cast<double>(qy) * q;
-    m_impl->accX -= stepX;
-    m_impl->accY -= stepY;
-
-    m_impl->deltaRemX += stepX;
-    m_impl->deltaRemY += stepY;
-    const int intDx = truncEps(m_impl->deltaRemX);
-    const int intDy = truncEps(m_impl->deltaRemY);
-    m_impl->deltaRemX -= static_cast<double>(intDx);
-    m_impl->deltaRemY -= static_cast<double>(intDy);
-
-    CGEventRef locEv = CGEventCreate(nullptr);
-    if (!locEv) {
-        return false;
+    const CGPoint target = CGPointMake(step.nx, step.ny);
+    if (!step.deltaOnly) {
+        // Warp cursor + immediately re-associate to cancel macOS 0.25s post-warp suppression
+        CGWarpMouseCursorPosition(target);
+        CGAssociateMouseAndMouseCursorPosition(true);
     }
-    const CGPoint cur = CGEventGetLocation(locEv);
-    CFRelease(locEv);
 
-    double minX = 0.0, minY = 0.0, maxX = 1920.0, maxY = 1080.0;
-    computeDesktopBounds(minX, minY, maxX, maxY);
+    CGEventType evType = kCGEventMouseMoved;
+    CGMouseButton btn = kCGMouseButtonLeft;
+    if (lmbDown) {
+        evType = kCGEventLeftMouseDragged;
+        btn = kCGMouseButtonLeft;
+    } else if (rmbDown) {
+        evType = kCGEventRightMouseDragged;
+        btn = kCGMouseButtonRight;
+    }
 
-    const CGPoint target = CGPointMake(
-        qBound(minX, cur.x + stepX, maxX),
-        qBound(minY, cur.y + stepY, maxY));
-
-    const CGEventType evType = lmbDown ? kCGEventLeftMouseDragged : kCGEventMouseMoved;
-    CGEventRef ev = CGEventCreateMouseEvent(m_impl->eventSource, evType, target, kCGMouseButtonLeft);
+    CGEventRef ev = CGEventCreateMouseEvent(m_impl->eventSource, evType, target, btn);
     if (!ev) {
-        return false;
+        return !step.deltaOnly;
     }
 
-    CGEventSetIntegerValueField(ev, kCGMouseEventDeltaX, static_cast<int64_t>(intDx));
-    CGEventSetIntegerValueField(ev, kCGMouseEventDeltaY, static_cast<int64_t>(intDy));
-    CGEventSetIntegerValueField(ev, kCGEventSourceUserData, static_cast<int64_t>(0x4E525433));
+    CGEventSetIntegerValueField(ev, kCGMouseEventDeltaX, static_cast<int64_t>(step.intDx));
+    CGEventSetIntegerValueField(ev, kCGMouseEventDeltaY, static_cast<int64_t>(step.intDy));
+    CGEventSetIntegerValueField(ev, kFieldUnaccelX, static_cast<int64_t>(step.intDx));
+    CGEventSetIntegerValueField(ev, kFieldUnaccelY, static_cast<int64_t>(step.intDy));
+    CGEventSetIntegerValueField(ev, kCGEventSourceUserData, kMagicUserData);
     CGEventPost(kCGHIDEventTap, ev);
     CFRelease(ev);
     return true;
+}
+
+CursorTestResult MacOSRecoilBackend::testCursorMove(int dy)
+{
+    CursorTestResult res;
+    if (!m_impl) {
+        res.message = QStringLiteral("Backend macOS Quartz tidak tersedia.");
+        return res;
+    }
+
+    ensureEventTap();
+    res.accessibilityTrusted = AXIsProcessTrusted();
+    res.eventTapActive = isEventTapActive();
+
+    CGPoint before = CGPointZero;
+    if (!queryCursorLocation(before)) {
+        res.message = QStringLiteral("Gagal membaca posisi kursor macOS.");
+        return res;
+    }
+
+    const bool prevBypass = m_impl->directTouchBypass.load(std::memory_order_acquire);
+    m_impl->directTouchBypass.store(false, std::memory_order_release);
+    setFiringState(true);
+    queueRecoil(0.0, static_cast<double>(dy), false, false, false);
+    usleep(45000);
+    setFiringState(false);
+    m_impl->directTouchBypass.store(prevBypass, std::memory_order_release);
+
+    CGPoint after = CGPointZero;
+    queryCursorLocation(after);
+    res.actualDx = after.x - before.x;
+    res.actualDy = after.y - before.y;
+    res.moved = (std::fabs(res.actualDy) >= 1.0 || std::fabs(res.actualDx) >= 1.0);
+
+    if (res.moved) {
+        res.message = QStringLiteral("Test Kursor OK! Kursor bergerak (%1, %2 px) • %3")
+            .arg(res.actualDx, 0, 'f', 1)
+            .arg(res.actualDy, 0, 'f', 1)
+            .arg(res.eventTapActive
+                     ? QStringLiteral("CGEventTap Fusion Aktif")
+                     : QStringLiteral("Quartz Warp Aktif (toggle Accessibility OFF→ON untuk EventTap Fusion)"));
+    } else {
+        res.message = QStringLiteral(
+            "Kursor tidak bergerak (diblokir macOS TCC untuk build baru ini). "
+            "Buka System Settings → Privacy & Security → Accessibility, hapus (-) lalu tambahkan (+) ulang / "
+            "toggle OFF→ON 'QtScrcpyPlus', lalu klik Test Kursor kembali.");
+    }
+    return res;
 }
 
 } // namespace Recoil

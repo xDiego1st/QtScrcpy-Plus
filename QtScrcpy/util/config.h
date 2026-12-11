@@ -10,8 +10,8 @@
 struct UserBootConfig
 {
     QString recordPath = "";
-    quint32 bitRate = 2000000;
-    int maxSizeIndex = 0;
+    quint32 bitRate = 100000;
+    int maxSizeIndex = 3;
     int recordFormatIndex = 0;
     int lockOrientationIndex = 0;
     bool recordScreen     = false;
@@ -26,7 +26,11 @@ struct UserBootConfig
     bool autoUpdateDevice = true;
     bool showToolbar      = true;
     bool quitOnClose      = false; // quit instead of hiding to the system tray when the main window is closed
-    int decodeMode        = 0;  // 0=FFmpeg OpenGL (默认), 1=VideoToolbox Metal (Apple Silicon)
+#if defined(Q_OS_MACOS) && defined(__arm64__)
+    int decodeMode        = 1;  // 0=FFmpeg OpenGL, 1=VideoToolbox Metal (Apple Silicon Default)
+#else
+    int decodeMode        = 0;  // 0=FFmpeg OpenGL (Default), 1=VideoToolbox Metal (Apple Silicon)
+#endif
     int codecModeIndex    = 0;
     int presetLevel       = 1;  // optimization tier of the currently selected encoder preset
     int videoSource       = 0;  // 0=display, 1=camera
@@ -43,6 +47,7 @@ struct UserBootConfig
     bool keepActive = false;
     QString startApp;
     QString gameScript = "gameforpeace.json";
+    bool autoInstallCompanion = false;
 };
 
 class QSettings;

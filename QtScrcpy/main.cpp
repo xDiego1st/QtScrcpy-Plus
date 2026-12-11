@@ -201,7 +201,7 @@ int main(int argc, char *argv[])
 
     qInfo() << QStringLiteral("QtScrcpy Plus v%1 • by xDiego1st <https://github.com/xDiego1st/QtScrcpy-Plus>")
                    .arg(QCoreApplication::applicationVersion());
-    qInfo() << QStringLiteral("All-in-One Low-Latency Android Gaming Mirror, Native No-Recoil Studio & Companion HUD.");
+    qInfo() << QStringLiteral("All-in-One Low-Latency Android Gaming Mirror, Native Mouse Macro Studio & Companion HUD.");
     qInfo() << QStringLiteral("Built upon open-source QtScrcpy & scrcpy (Apache-2.0).");
 
     int ret = a.exec();

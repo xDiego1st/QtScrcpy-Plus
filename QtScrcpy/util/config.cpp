@@ -12,7 +12,7 @@
 
 // config
 #define COMMON_LANGUAGE_KEY "Language"
-#define COMMON_LANGUAGE_DEF "Auto"
+#define COMMON_LANGUAGE_DEF "en_US"
 
 #define COMMON_TITLE_KEY "WindowTitle"
 #define COMMON_TITLE_DEF QCoreApplication::applicationName()
@@ -24,11 +24,7 @@
 #define COMMON_SERVER_PATH_DEF "/data/local/tmp/scrcpy-server.jar"
 
 #define COMMON_MAX_FPS_KEY "MaxFps"
-#if defined(Q_OS_MACOS) && defined(__arm64__)
 #define COMMON_MAX_FPS_DEF 30
-#else
-#define COMMON_MAX_FPS_DEF 0
-#endif
 
 #define COMMON_DESKTOP_OPENGL_KEY "UseDesktopOpenGL"
 #define COMMON_DESKTOP_OPENGL_DEF -1
@@ -43,11 +39,7 @@
 #define COMMON_ADB_PATH_DEF ""
 
 #define COMMON_LOG_LEVEL_KEY "LogLevel"
-#if defined(Q_OS_MACOS) && defined(__arm64__)
 #define COMMON_LOG_LEVEL_DEF "error"
-#else
-#define COMMON_LOG_LEVEL_DEF "info"
-#endif
 
 #define COMMON_CODEC_OPTIONS_KEY "CodecOptions"
 #define COMMON_CODEC_OPTIONS_DEF ""
@@ -60,18 +52,10 @@
 #define COMMON_RECORD_DEF ""
 
 #define COMMON_BITRATE_KEY "BitRate"
-#if defined(Q_OS_MACOS) && defined(__arm64__)
 #define COMMON_BITRATE_DEF 100000
-#else
-#define COMMON_BITRATE_DEF 2000000
-#endif
 
 #define COMMON_MAX_SIZE_INDEX_KEY "MaxSizeIndex"
-#if defined(Q_OS_MACOS) && defined(__arm64__)
 #define COMMON_MAX_SIZE_INDEX_DEF 3
-#else
-#define COMMON_MAX_SIZE_INDEX_DEF 2
-#endif
 
 #define COMMON_RECORD_FORMAT_INDEX_KEY "RecordFormatIndex"
 #define COMMON_RECORD_FORMAT_INDEX_DEF 0
@@ -136,6 +120,9 @@
 
 #define COMMON_CAMERA_FACING_KEY "CameraFacing"
 #define COMMON_CAMERA_FACING_DEF 0
+
+#define COMMON_AUTO_INSTALL_COMPANION_KEY "AutoInstallCompanion"
+#define COMMON_AUTO_INSTALL_COMPANION_DEF false
 
 // device config
 #define SERIAL_WINDOW_RECT_KEY_X "WindowRectX"
@@ -273,6 +260,7 @@ void Config::setUserBootConfig(const UserBootConfig &config)
     m_userData->setValue("KeepActive", config.keepActive);
     m_userData->setValue("StartApp", config.startApp);
     m_userData->setValue("GameScript", config.gameScript);
+    m_userData->setValue(COMMON_AUTO_INSTALL_COMPANION_KEY, config.autoInstallCompanion);
     m_userData->endGroup();
     m_userData->sync();
 }
@@ -320,6 +308,7 @@ UserBootConfig Config::getUserBootConfig()
     config.keepActive = m_userData->value("KeepActive", false).toBool();
     config.startApp = m_userData->value("StartApp", "").toString();
     config.gameScript = m_userData->value("GameScript", "gameforpeace.json").toString();
+    config.autoInstallCompanion = m_userData->value(COMMON_AUTO_INSTALL_COMPANION_KEY, COMMON_AUTO_INSTALL_COMPANION_DEF).toBool();
     m_userData->endGroup();
     return config;
 }
@@ -443,6 +432,15 @@ QString Config::getAdbPath()
     m_settings->beginGroup(GROUP_COMMON);
     adbPath = m_settings->value(COMMON_ADB_PATH_KEY, COMMON_ADB_PATH_DEF).toString();
     m_settings->endGroup();
+#ifdef Q_OS_MACOS
+    if (adbPath.trimmed().isEmpty()) {
+        const QString sdkAdb = QDir::homePath() + QStringLiteral("/Library/Android/sdk/platform-tools/adb");
+        QFileInfo fi(sdkAdb);
+        if (fi.isFile() && fi.isExecutable()) {
+            return fi.absoluteFilePath();
+        }
+    }
+#endif
     return adbPath;
 }
 

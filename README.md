@@ -14,7 +14,7 @@
 
 # QtScrcpy Plus • by xDiego1st
 
-**QtScrcpy Plus** adalah ekosistem **All-in-One Low-Latency Android Gaming Mirror, Native No-Recoil Studio (NRTUI v2), & Live Keymap Companion HUD** yang menyatukan seluruh kebutuhan gaming Android-ke-Desktop ke dalam **satu aplikasi native C++/Qt6** — tanpa skrip Python terpisah, tanpa konfigurasi manual yang rumit, dan dilengkapi **Auto-Download & Auto-Install Companion APK via ADB**.
+**QtScrcpy Plus** adalah ekosistem **All-in-One Low-Latency Android Gaming Mirror, Native Mouse Macro Studio, & Live Keymap Companion HUD** yang menyatukan seluruh kebutuhan gaming Android-ke-Desktop ke dalam **satu aplikasi native C++/Qt6** — dilengkapi **6 tab terstruktur (`General | Display | Keymap | Mobile | Macro | Advanced`)**, **Manajer Tombol Keymap + Interactive 16:9 Phone Screen Radar**, serta **Hybrid Mouse Macro (Direct Touch + macOS Quartz CGEventTap Fusion)**.
 
 > **Dokumen Spesifikasi Lengkap:** Baca [Product Requirements Document (PRD) — `docs/PRD.md`](docs/PRD.md).
 
@@ -22,12 +22,12 @@
 
 ## Mengapa QtScrcpy Plus?
 
-| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.3 (All-in-One Native)** |
+| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.2.0 (All-in-One Native)** |
 | :--- | :--- |
-| QtScrcpy standar + `nrtui` Python TUI terpisah + skrip `sync_overlay.py` terpisah | **Satu aplikasi native C++/Qt6** — semua fitur berjalan langsung di dalam `QtScrcpy Plus` |
-| No-Recoil lewat OS cursor injection butuh izin macOS Accessibility & sering bentrok tepi layar | **Direct 0-Latency Touch-Delta Engine** langsung ke jari kamera `InputConvertGame` (0ms, tanpa izin Accessibility!) |
-| Install APK overlay manual lewat terminal + cari menu izin *Display over other apps* di Pengaturan HP | **Zero-Touch ADB Auto-Installer**: otomatis cek, unduh APK terbaru dari GitHub Releases (atau fallback offline), `adb install -r -g`, aktifkan `SYSTEM_ALERT_WINDOW` via `appops`, dan jalankan HUD! |
-| Edit keymap di HP membutuhkan Accessibility hack untuk menekan tombol Apply di Mac | **Native USB Overlay Sync Bridge (`:27199`)**: geser tombol langsung di layar HP → Simpan → JSON otomatis tersimpan & langsung aktif di memori |
+| QtScrcpy standar + `nrtui` Python TUI terpisah + skrip `sync_overlay.py` terpisah | **Satu aplikasi native C++/Qt6** dengan 6 tab bersih: **`General \| Display \| Keymap \| Mobile \| Macro \| Advanced`** |
+| Macro kursor macOS sering macet/sub-pixel truncation atau bentrok dengan mode `~` | **Hybrid Mouse Macro Engine**: otomatis *Direct 0-Latency Touch* di dalam mode `~` HP & **macOS Quartz `CursorFusionState` + `CGEventTap` Fusion** di luar mode `~` + tombol uji **`🎯 Test Kursor`** |
+| Mengedit koordinat keymap harus menebak angka `(X, Y)` di JSON | **Manajer Tombol Keymap Studio + Interactive 16:9 Phone Screen Radar**: cari, filter tipe, duplikat, dan klik/geser langsung di layar mini 16:9 |
+| Auto-install APK kadang memaksa unduh tanpa diminta | **Opt-In Companion Installer (Default OFF)**: tidak pernah auto-download/install tanpa izin, tetapi otomatis menyambungkan **USB Sync (`:27199`)** bila Companion sudah terpasang di HP |
 
 ---
 
@@ -83,16 +83,17 @@ flowchart LR
   - **Raw Relative Mouse Lock (`CocoaMouseTap`)** + pelindung penuh `Cmd+Key` di seluruh tombol gameplay agar shortcut macOS tidak memicu Hide/Minimize saat bermain.
 - **6 Tema Studio**: Termasuk tema default signature **`QtScrcpy Plus (Cyber Cyan)`**, *Midnight Neon*, *Obsidian Emerald*, *Crimson Carbon*, *Nord Frost*, dan *macOS Light*.
 
-### 2. Built-in NRTUI v2 — No-Recoil Studio (Native C++/Qt6)
-Seluruh kemampuan `nrtui` kini tertanam langsung dan mudah diakses dari 6 titik menu di dalam **`QtScrcpy Plus`** (`v1.1.1`):
-- **Akses Menu NRTUI Lengkap (`v1.1.1`)**:
-  - **macOS Top Menu Bar (`NRTUI (No-Recoil)`)**: Buka NRTUI Studio (`Cmd+Shift+R`), Pop-Out Jendela Mengambang (`Cmd+Option+R`), Arm/Disarm (`F1`), Cycle Scope (`F9`), dan Toggle Mini-HUD.
-  - **Tombol Sidebar Kiri (`⚡ Menu NRTUI (No-Recoil)` & `⧉ Pop-Out`)**: Selalu tampil langsung di halaman utama, termasuk saat **Simple Mode** aktif.
-  - **Tab Khusus `⚡ NRTUI (No-Recoil)`** & **Badge Status Header** yang dapat diklik langsung.
-  - **Jendela Pop-Out Mengambang (*Always-on-Top*)**: Lepaskan panel NRTUI menjadi jendela terpisah di samping layar game dan kembalikan kapan saja dengan **`↙ Dock to Tab`**.
-  - **Toolbar Samping Jendela Mirror (`🎯 Crosshair`)** & **Menu System Tray**: Klik untuk membuka Pop-Out NRTUI, atau `Shift + Klik` untuk toggle Arm/Disarm secara instan.
-- **Direct 0-Latency Touch-Delta Injection**: Delta kompensasi sub-piksel masuk langsung ke akumulator kamera virtual Android saat mode `~` aktif — **nol drift kursor sistem**, otomatis berhenti saat membuka inventory/map (`Tab`/`M`), dan bekerja mulus bersamaan dengan sapuan kamera 360°.
-- **100% Kompatibel dengan `~/.config/nrtui/settings.json`**: Membaca, memigrasi (v1 → v2), dan menyimpan seluruh preset senjata Anda secara atomik (*Search*, *Category Filter*, *Favorites `★`*, *New*, *Duplicate*, *Delete*, *Import/Export JSON*).
+### 2. Built-in Mouse Macro Studio (Tab `Macro` — Native C++/Qt6)
+Seluruh kemampuan macro mouse kini tertanam rapi di tab **`Macro`** (`General | Display | Keymap | Mobile | Macro | Advanced`):
+- **Akses Cepat Mouse Macro**:
+  - **Studio Header Badge (`⚡ Mouse Macro: STANDBY/ARMED`)** & **Tab `Macro`**.
+  - **macOS Top Menu Bar (`Mouse Macro`)**: Buka Tab Mouse Macro (`Cmd+Shift+R`), Pop-Out Jendela Mengambang (`Cmd+Option+R`), Arm/Disarm (`F1`), Cycle Scope (`F9`), dan Toggle Mini-HUD.
+  - **Jendela Pop-Out Mengambang (*Always-on-Top*)**: Lepaskan panel Mouse Macro menjadi jendela terpisah di samping layar game dan kembalikan kapan saja ke tab **`Macro`** dengan **`↙ Dock to Tab`**.
+  - **Toolbar Samping Jendela Mirror (`🎯 Crosshair`)** & **Menu System Tray**: Klik untuk membuka Pop-Out Mouse Macro, atau `Shift + Klik` untuk toggle Arm/Disarm secara instan.
+- **Hybrid Engine (`Auto Hybrid` Default + `Direct Touch Only` + `macOS Quartz Cursor`)**:
+  - Di dalam mode `~` HP: memakai **Direct 0-Latency Touch-Delta Injection** langsung ke jari kamera Android.
+  - Di luar mode `~` (atau saat memilih **`macOS Quartz Cursor`**): memakai **C++ `CursorFusionState` + Single-Writer `CGEventTap` (`QOS_CLASS_USER_INTERACTIVE`) + `CGWarpMouseCursorPosition`** bebas *sub-pixel truncation* (0.5pt Retina) lengkap dengan tombol diagnostik 1-klik **`🎯 Test Kursor (+25px)`**.
+- **Default Siap Pakai (`v1.2.0`)**: Backend **`Auto Hybrid`**, Trigger **`Hold RMB + LMB (ADS + Fire)`**, Mini-HUD default **OFF**, dan kompatibel 100% dengan `~/.config/nrtui/settings.json`.
 - **Auto-Link Keymap ↔ Recoil Preset**: Kaitkan profil keymap (mis. `gameforpeace.json`) dengan preset senjata favorit sehingga otomatis aktif bersamaan.
 - **Multi-Stage Spray Curve Editor**: Tabel multi-stage (`Duration ms`, `Offset X`, `Offset Y`, `Delay ms`) + 4 template instan (*Linear Pull*, *Vertical Ramp (AR)*, *Heavy AK 7-Shape*, *Sustained LMG*).
 - **Precision Controls & Universal Key/Mouse Recorder (`v1.1.0`)**: `Trigger Modes` lengkap (`ADS + Fire`, `LMB`, `RMB`, `MMB`, `MB4`, `MB5`, **`Custom Key / Mouse Button`**, **`ADS + Custom Key/Mouse`**, `Always`), **Per-Preset Direct Weapon Hotkey**, dan **1-Click Press-Any-Key/Mouse Recorder** untuk semua Global Hotkeys (mendukung 100+ keycode keyboard + `MB1–MB27`), plus `Scope Multipliers` (`1x`–`6x`), `Global Sens` (`0.1×`–`5.0×`), `Micro-Step Smoothing (1x–8x)`, `Start Delay`, `Max Burst Cap`, dan `Humanize Jitter (X, Y, Timing %)`.
@@ -143,13 +144,13 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 
 | File Rilis | Platform | Keterangan |
 | :--- | :--- | :--- |
-| **`QtScrcpy-Plus-v1.1.3-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
-| **`QtScrcpy-Plus-v1.1.3-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
-| **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android v1.1.0 (juga diunduh otomatis oleh app Desktop) |
+| **`QtScrcpy-Plus-v1.2.0-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
+| **`QtScrcpy-Plus-v1.2.0-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
+| **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android v1.1.0 (install 1-klik dari tab `Mobile`) |
 | **`SHA256SUMS.txt`** | Semua Platform | Checksum verifikasi integritas file |
 
 ### 2. Instalasi di macOS
-1. Buka `QtScrcpy-Plus-v1.1.3-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
+1. Buka `QtScrcpy-Plus-v1.2.0-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`** (hapus versi sebelumnya terlebih dahulu).
 2. Karena aplikasi ditandatangani dengan *ad-hoc signature* (open-source tanpa sertifikat berbayar Apple Developer), jalankan sekali perintah berikut di Terminal jika macOS Gatekeeper memunculkan peringatan:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/QtScrcpyPlus.app"
@@ -170,9 +171,9 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 | Shortcut | Fungsi |
 | :--- | :--- |
 | **`~` (Tilde)** | Toggle Mode Kamera FPS 360° & Kontrol Keyboard WASD |
-| **`Cmd + Shift + R`** | Buka Tab Menu **NRTUI (No-Recoil Studio)** |
-| **`Cmd + Option + R`** | Pop-Out / Dock Jendela **NRTUI Mengambang (Always-on-Top)** |
-| **`F1`** | **Arm / Disarm** No-Recoil Studio Engine |
+| **`Cmd + Shift + R`** | Buka Tab **Mouse Macro** |
+| **`Cmd + Option + R`** | Pop-Out / Dock Jendela **Mouse Macro Mengambang (Always-on-Top)** |
+| **`F1`** | **Arm / Disarm** Mouse Macro |
 | **`F7` / `F8`** | Pindah ke Preset Senjata Berikutnya / Sebelumnya |
 | **`F9`** | Cycle Scope Multiplier (`1x` → `2x` → `3x` → `4x` → `6x`) |
 | **`-` / `=`** | Fine-tune Vertical Pull (`±0.10`, tahan **`Shift`** untuk langkah mikro `±0.01`) |
@@ -198,7 +199,7 @@ git clone https://github.com/xDiego1st/QtScrcpy-Plus.git
 cd QtScrcpy-Plus
 bash scripts/build_all_release.sh
 ```
-Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.3/`.
+Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.2.0/`.
 
 ### Build Aplikasi Android Companion Saja
 ```bash
