@@ -250,10 +250,36 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 Dialog::~Dialog()
 {
     stopRemoteKeyCaptureForPhone();
+    m_autoUpdatetimer.stop();
+    if (m_nrtuiFloatingWindow) {
+        QObject::disconnect(m_nrtuiFloatingWindow, nullptr, this, nullptr);
+        delete m_nrtuiFloatingWindow.data();
+        m_nrtuiFloatingWindow = nullptr;
+        m_recoilStudio = nullptr;
+    }
+    if (m_overlayBridge) {
+        m_overlayBridge->blockSignals(true);
+        QObject::disconnect(m_overlayBridge, nullptr, this, nullptr);
+        m_overlayBridge->stopSession();
+    }
+    if (m_companionInstaller) {
+        m_companionInstaller->blockSignals(true);
+        QObject::disconnect(m_companionInstaller, nullptr, this, nullptr);
+    }
+    QObject::disconnect(&Recoil::RecoilEngine::instance(), nullptr, this, nullptr);
+    delete m_appMenuBar;
+    m_appMenuBar = nullptr;
+    m_doctorAdbBadge = nullptr;
+    m_doctorCompanionBadge = nullptr;
+    m_doctorTunnelBadge = nullptr;
+    m_headerRecoilBtn = nullptr;
+    m_menuArmAction = nullptr;
+    m_configTabs = nullptr;
     qDebug() << "~Dialog()";
     updateBootConfig(false);
     qsc::IDeviceManage::getInstance().disconnectAllDevice();
     delete ui;
+    ui = nullptr;
 }
 
 void Dialog::initUI()
@@ -3187,6 +3213,7 @@ bool Dialog::eventFilter(QObject *watched, QEvent *event)
 
 void Dialog::updateConnectionDoctorBadges()
 {
+    if (!ui) return;
     const QString serial = ui->serialBox ? ui->serialBox->currentText().trimmed() : QString();
     if (m_doctorAdbBadge) {
         m_doctorAdbBadge->setText(serial.isEmpty()

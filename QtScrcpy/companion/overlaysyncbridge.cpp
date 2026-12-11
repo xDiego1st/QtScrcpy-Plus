@@ -37,6 +37,8 @@ OverlaySyncBridge::OverlaySyncBridge(QObject *parent)
 
 OverlaySyncBridge::~OverlaySyncBridge()
 {
+    blockSignals(true);
+    m_socket.blockSignals(true);
     stopSession();
 }
 

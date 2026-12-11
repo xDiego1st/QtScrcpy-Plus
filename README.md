@@ -22,7 +22,7 @@
 
 ## Mengapa QtScrcpy Plus?
 
-| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.1 (All-in-One Native)** |
+| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.2 (All-in-One Native)** |
 | :--- | :--- |
 | QtScrcpy standar + `nrtui` Python TUI terpisah + skrip `sync_overlay.py` terpisah | **Satu aplikasi native C++/Qt6** — semua fitur berjalan langsung di dalam `QtScrcpy Plus` |
 | No-Recoil lewat OS cursor injection butuh izin macOS Accessibility & sering bentrok tepi layar | **Direct 0-Latency Touch-Delta Engine** langsung ke jari kamera `InputConvertGame` (0ms, tanpa izin Accessibility!) |
@@ -143,13 +143,13 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 
 | File Rilis | Platform | Keterangan |
 | :--- | :--- | :--- |
-| **`QtScrcpy-Plus-v1.1.1-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
-| **`QtScrcpy-Plus-v1.1.1-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
+| **`QtScrcpy-Plus-v1.1.2-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
+| **`QtScrcpy-Plus-v1.1.2-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
 | **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android v1.1.0 (juga diunduh otomatis oleh app Desktop) |
 | **`SHA256SUMS.txt`** | Semua Platform | Checksum verifikasi integritas file |
 
 ### 2. Instalasi di macOS
-1. Buka `QtScrcpy-Plus-v1.1.1-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
+1. Buka `QtScrcpy-Plus-v1.1.2-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
 2. Karena aplikasi ditandatangani dengan *ad-hoc signature* (open-source tanpa sertifikat berbayar Apple Developer), jalankan sekali perintah berikut di Terminal jika macOS Gatekeeper memunculkan peringatan:
    ```bash
    xattr -dr com.apple.quarantine "/Applications/QtScrcpyPlus.app"
@@ -198,7 +198,7 @@ git clone https://github.com/xDiego1st/QtScrcpy-Plus.git
 cd QtScrcpy-Plus
 bash scripts/build_all_release.sh
 ```
-Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.1/`.
+Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.2/`.
 
 ### Build Aplikasi Android Companion Saja
 ```bash

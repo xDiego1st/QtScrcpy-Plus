@@ -331,7 +331,7 @@ def render_brand_banner(out_path: Path) -> None:
     Quartz.CGContextSetStrokeColorWithColor(ctx, rgba(56, 189, 248, 0.65))
     Quartz.CGContextSetLineWidth(ctx, 1.4)
     Quartz.CGContextStrokePath(ctx)
-    draw_text_ns(ctx, "v1.1.1  •  by xDiego1st", 368, 253, 15, True, 56, 189, 248)
+    draw_text_ns(ctx, "v1.1.2  •  by xDiego1st", 368, 253, 15, True, 56, 189, 248)
 
     # Main Title
     draw_text_ns(ctx, "QtScrcpy Plus", 342, 168, 62, True, 241, 245, 249)
