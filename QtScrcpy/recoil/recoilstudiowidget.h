@@ -1,0 +1,116 @@
+#ifndef RECOILSTUDIOWIDGET_H
+#define RECOILSTUDIOWIDGET_H
+
+#include <QMap>
+#include <QWidget>
+
+#include "recoilconfig.h"
+#include "recoilmodels.h"
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QGroupBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPushButton;
+class QSpinBox;
+class QTableWidget;
+
+namespace Recoil {
+
+class SprayCanvasWidget;
+
+class RecoilStudioWidget : public QWidget
+{
+    Q_OBJECT
+public:
+    explicit RecoilStudioWidget(QWidget *parent = nullptr);
+
+    void onActiveKeymapChanged(const QString &keymapFileName);
+    QString activePresetName() const;
+    QString configPath() const { return m_store.configFilePath(); }
+
+signals:
+    void statusLogRequested(const QString &msg);
+
+private slots:
+    void onTelemetryUpdated(const Recoil::RecoilTelemetry &snap);
+    void onHotkeyAction(const QString &action, bool shiftHeld);
+    void onPresetListSelectionChanged();
+    void onParamEdited();
+    void onStageTableChanged();
+
+private:
+    void buildUi();
+    void refreshPresetList(const QString &selectName = QString());
+    void loadPresetIntoEditor(const RecoilPreset &preset);
+    RecoilPreset readPresetFromEditor() const;
+    void pushEditorToEngine();
+    void refreshPredictedCanvas();
+    void updateArmAndScopeBadges();
+    void selectAdjacentPreset(int delta);
+    void applyStageTemplate(const QString &templateName);
+    void syncHotkeysToEngine();
+
+    RecoilConfigStore m_store;
+    QString m_currentPresetName;
+    QString m_activeKeymapFile;
+    bool m_updatingUi = false;
+
+    // Top bar
+    QPushButton *m_armBtn = nullptr;
+    QLabel *m_statePill = nullptr;
+    QMap<QString, QPushButton *> m_scopeBtns;
+    QDoubleSpinBox *m_globalSensSpin = nullptr;
+    QComboBox *m_injectModeBox = nullptr;
+    QCheckBox *m_miniHudCheck = nullptr;
+
+    // Left armory
+    QLineEdit *m_searchEdit = nullptr;
+    QComboBox *m_categoryFilterBox = nullptr;
+    QListWidget *m_presetList = nullptr;
+    QCheckBox *m_linkKeymapCheck = nullptr;
+    QLabel *m_configPathLbl = nullptr;
+
+    // Center tuning
+    QLineEdit *m_presetDescEdit = nullptr;
+    QComboBox *m_presetCategoryBox = nullptr;
+    QPushButton *m_favoriteBtn = nullptr;
+    QComboBox *m_triggerModeBox = nullptr;
+    QDoubleSpinBox *m_offsetYSpin = nullptr;
+    QDoubleSpinBox *m_offsetXSpin = nullptr;
+    QDoubleSpinBox *m_delayMsSpin = nullptr;
+    QLabel *m_hzBadgeLbl = nullptr;
+    QSpinBox *m_smoothingSpin = nullptr;
+    QDoubleSpinBox *m_startDelaySpin = nullptr;
+    QDoubleSpinBox *m_maxBurstSpin = nullptr;
+    QDoubleSpinBox *m_jitterXSpin = nullptr;
+    QDoubleSpinBox *m_jitterYSpin = nullptr;
+    QDoubleSpinBox *m_jitterDelaySpin = nullptr;
+
+    // Multi-stage curve editor
+    QGroupBox *m_stagesGroup = nullptr;
+    QTableWidget *m_stageTable = nullptr;
+    QComboBox *m_templateBox = nullptr;
+
+    // Hotkeys
+    QCheckBox *m_hotkeysEnabledCheck = nullptr;
+    QComboBox *m_hkArmBox = nullptr;
+    QComboBox *m_hkNextBox = nullptr;
+    QComboBox *m_hkPrevBox = nullptr;
+    QComboBox *m_hkScopeBox = nullptr;
+    QComboBox *m_hkDecBox = nullptr;
+    QComboBox *m_hkIncBox = nullptr;
+
+    // Right visualizer & test pad
+    SprayCanvasWidget *m_canvas = nullptr;
+    QLabel *m_lmbBadge = nullptr;
+    QLabel *m_rmbBadge = nullptr;
+    QPushButton *m_testFireBtn = nullptr;
+};
+
+} // namespace Recoil
+
+#endif // RECOILSTUDIOWIDGET_H

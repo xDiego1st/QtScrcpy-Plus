@@ -1,0 +1,33 @@
+#include "winres.h"
+
+IDI_ICON1       ICON      "QtScrcpyPlus.ico"
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH
+ PRODUCTVERSION VERSION_MAJOR,VERSION_MINOR,VERSION_PATCH
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS 0x40004L
+ FILETYPE 0x1L
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "xDiego1st"
+            VALUE "FileDescription", "QtScrcpy Plus - All-in-One Android Gaming Mirror, No-Recoil Studio & Companion HUD"
+            VALUE "FileVersion", VERSION_RC_STR
+            VALUE "LegalCopyright", "Copyright (C) 2026 xDiego1st. Based on QtScrcpy (Apache-2.0)."
+            VALUE "ProductName", "QtScrcpy Plus"
+            VALUE "ProductVersion", VERSION_RC_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
