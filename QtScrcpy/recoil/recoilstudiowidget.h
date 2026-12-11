@@ -6,6 +6,7 @@
 
 #include "recoilconfig.h"
 #include "recoilmodels.h"
+#include "universalkey.h"
 
 class QCheckBox;
 class QComboBox;
@@ -53,6 +54,8 @@ private:
     void selectAdjacentPreset(int delta);
     void applyStageTemplate(const QString &templateName);
     void syncHotkeysToEngine();
+    void syncPresetHotkeysToEngine();
+    void updateCustomTriggerVisibility();
 
     RecoilConfigStore m_store;
     QString m_currentPresetName;
@@ -79,6 +82,8 @@ private:
     QComboBox *m_presetCategoryBox = nullptr;
     QPushButton *m_favoriteBtn = nullptr;
     QComboBox *m_triggerModeBox = nullptr;
+    UniversalInput::KeyCaptureButton *m_customTriggerBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_presetHotkeyBtn = nullptr;
     QDoubleSpinBox *m_offsetYSpin = nullptr;
     QDoubleSpinBox *m_offsetXSpin = nullptr;
     QDoubleSpinBox *m_delayMsSpin = nullptr;
@@ -95,14 +100,14 @@ private:
     QTableWidget *m_stageTable = nullptr;
     QComboBox *m_templateBox = nullptr;
 
-    // Hotkeys
+    // Hotkeys (Universal Press-Any-Key / Mouse Recorder)
     QCheckBox *m_hotkeysEnabledCheck = nullptr;
-    QComboBox *m_hkArmBox = nullptr;
-    QComboBox *m_hkNextBox = nullptr;
-    QComboBox *m_hkPrevBox = nullptr;
-    QComboBox *m_hkScopeBox = nullptr;
-    QComboBox *m_hkDecBox = nullptr;
-    QComboBox *m_hkIncBox = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkArmBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkNextBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkPrevBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkScopeBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkDecBtn = nullptr;
+    UniversalInput::KeyCaptureButton *m_hkIncBtn = nullptr;
 
     // Right visualizer & test pad
     SprayCanvasWidget *m_canvas = nullptr;

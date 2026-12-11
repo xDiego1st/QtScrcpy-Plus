@@ -224,6 +224,13 @@ void OverlaySyncBridge::setRemoteCursorVisible(bool visible)
     sendLine(visible ? QStringLiteral("V 1") : QStringLiteral("V 0"));
 }
 
+void OverlaySyncBridge::sendCapturedKeyToPhone(const QString &qtKeyName, const QString &shortLabel)
+{
+    if (!m_connected || qtKeyName.trimmed().isEmpty()) return;
+    const QString lbl = shortLabel.trimmed().isEmpty() ? qtKeyName.trimmed() : shortLabel.trimmed();
+    sendLine(QStringLiteral("CAPTURED_KEY %1 %2").arg(qtKeyName.trimmed(), lbl));
+}
+
 void OverlaySyncBridge::onCursorTick()
 {
     if (!m_connected || !m_cursorProvider) return;
@@ -292,6 +299,8 @@ void OverlaySyncBridge::handleIncomingLine(const QString &line)
         }
     } else if (line == QStringLiteral("SYNC_REQ")) {
         pushActiveKeymapNow();
+    } else if (line == QStringLiteral("CAPTURE_KEY_REQ")) {
+        emit remoteKeyCaptureRequested();
     }
 }
 

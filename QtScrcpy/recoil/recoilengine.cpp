@@ -1,4 +1,5 @@
 #include "recoilengine.h"
+#include "universalkey.h"
 
 #include <QRandomGenerator>
 #include <cmath>
@@ -10,55 +11,6 @@
 namespace Recoil {
 
 namespace {
-
-#ifdef Q_OS_MACOS
-int macKeycodeForName(const QString &name)
-{
-    const QString k = name.trimmed().toUpper();
-    if (k == QStringLiteral("-")) return 27;
-    if (k == QStringLiteral("=")) return 24;
-    if (k == QStringLiteral("[")) return 33;
-    if (k == QStringLiteral("]")) return 30;
-    if (k == QStringLiteral("F1")) return 122;
-    if (k == QStringLiteral("F2")) return 120;
-    if (k == QStringLiteral("F3")) return 99;
-    if (k == QStringLiteral("F4")) return 118;
-    if (k == QStringLiteral("F5")) return 96;
-    if (k == QStringLiteral("F6")) return 97;
-    if (k == QStringLiteral("F7")) return 98;
-    if (k == QStringLiteral("F8")) return 100;
-    if (k == QStringLiteral("F9")) return 101;
-    if (k == QStringLiteral("F10")) return 109;
-    if (k == QStringLiteral("F11")) return 103;
-    if (k == QStringLiteral("F12")) return 111;
-    if (k == QStringLiteral("CAPSLOCK")) return 57;
-    return -1;
-}
-#endif
-
-QString qtKeyToHotkeyName(int qtKey)
-{
-    switch (qtKey) {
-    case Qt::Key_F1: return QStringLiteral("F1");
-    case Qt::Key_F2: return QStringLiteral("F2");
-    case Qt::Key_F3: return QStringLiteral("F3");
-    case Qt::Key_F4: return QStringLiteral("F4");
-    case Qt::Key_F5: return QStringLiteral("F5");
-    case Qt::Key_F6: return QStringLiteral("F6");
-    case Qt::Key_F7: return QStringLiteral("F7");
-    case Qt::Key_F8: return QStringLiteral("F8");
-    case Qt::Key_F9: return QStringLiteral("F9");
-    case Qt::Key_F10: return QStringLiteral("F10");
-    case Qt::Key_F11: return QStringLiteral("F11");
-    case Qt::Key_F12: return QStringLiteral("F12");
-    case Qt::Key_Minus: return QStringLiteral("-");
-    case Qt::Key_Equal: return QStringLiteral("=");
-    case Qt::Key_BracketLeft: return QStringLiteral("[");
-    case Qt::Key_BracketRight: return QStringLiteral("]");
-    case Qt::Key_CapsLock: return QStringLiteral("CAPSLOCK");
-    default: return QString();
-    }
-}
 
 double randSym(double magnitude)
 {
@@ -171,6 +123,11 @@ void RecoilEngine::setHotkeys(const RecoilHotkeys &hk)
     m_hotkeys = hk;
 }
 
+void RecoilEngine::setPresetHotkeys(const QMap<QString, QString> &presetToHotkey)
+{
+    m_presetHotkeys = presetToHotkey;
+}
+
 void RecoilEngine::setVirtualFire(bool firing)
 {
     m_virtualFire = firing;
@@ -181,16 +138,48 @@ void RecoilEngine::setVirtualFire(bool firing)
 
 void RecoilEngine::notifyMouseButton(Qt::MouseButton button, bool pressed)
 {
-    if (button == Qt::LeftButton) m_vfLmb = pressed;
-    else if (button == Qt::RightButton) m_vfRmb = pressed;
-    else if (button == Qt::XButton1) m_vfMb4 = pressed;
-    else if (button == Qt::XButton2) m_vfMb5 = pressed;
+    if (button == Qt::NoButton) return;
+    if (pressed) {
+        m_vfMouseButtons.insert(static_cast<int>(button));
+        if (m_hotkeys.enabled) {
+            const QString tok = UniversalInput::tokenFromMouseButton(button);
+            if (!tok.isEmpty()) {
+                const qint64 nowNs = m_clock.nsecsElapsed();
+                auto checkMouseHk = [&](const QString &action, const QString &bound) -> bool {
+                    if (bound.isEmpty() || bound.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) return false;
+                    if (tok.compare(bound, Qt::CaseInsensitive) != 0) return false;
+                    const qint64 lastNs = m_hkLastFireNs.value(action, 0);
+                    if ((nowNs - lastNs) < 160000000LL) return true;
+                    m_hkLastFireNs.insert(action, nowNs);
+                    emit hotkeyActionTriggered(action, isShiftDown());
+                    return true;
+                };
+                if (checkMouseHk(QStringLiteral("toggle_arm"), m_hotkeys.toggleArm)) return;
+                if (checkMouseHk(QStringLiteral("next_preset"), m_hotkeys.nextPreset)) return;
+                if (checkMouseHk(QStringLiteral("prev_preset"), m_hotkeys.prevPreset)) return;
+                if (checkMouseHk(QStringLiteral("cycle_scope"), m_hotkeys.cycleScope)) return;
+                if (checkMouseHk(QStringLiteral("down_dec"), m_hotkeys.downDec)) return;
+                if (checkMouseHk(QStringLiteral("down_inc"), m_hotkeys.downInc)) return;
+                for (auto it = m_presetHotkeys.constBegin(); it != m_presetHotkeys.constEnd(); ++it) {
+                    if (checkMouseHk(QStringLiteral("preset:") + it.key(), it.value())) return;
+                }
+            }
+        }
+    } else {
+        m_vfMouseButtons.remove(static_cast<int>(button));
+    }
+}
+
+void RecoilEngine::handleKeyRelease(int qtKey)
+{
+    m_vfPressedKeys.remove(qtKey);
 }
 
 bool RecoilEngine::handleKeyPress(int qtKey, Qt::KeyboardModifiers mods)
 {
+    m_vfPressedKeys.insert(qtKey);
     if (!m_hotkeys.enabled) return false;
-    const QString name = qtKeyToHotkeyName(qtKey);
+    const QString name = UniversalInput::tokenFromQtKey(qtKey, mods);
     if (name.isEmpty()) return false;
 
     const bool shiftHeld = mods.testFlag(Qt::ShiftModifier);
@@ -219,6 +208,9 @@ bool RecoilEngine::handleKeyPress(int qtKey, Qt::KeyboardModifiers mods)
     if (triggerIfMatch(QStringLiteral("cycle_scope"), m_hotkeys.cycleScope)) return true;
     if (triggerIfMatch(QStringLiteral("down_dec"), m_hotkeys.downDec)) return true;
     if (triggerIfMatch(QStringLiteral("down_inc"), m_hotkeys.downInc)) return true;
+    for (auto it = m_presetHotkeys.constBegin(); it != m_presetHotkeys.constEnd(); ++it) {
+        if (triggerIfMatch(QStringLiteral("preset:") + it.key(), it.value())) return true;
+    }
     return false;
 }
 
@@ -261,23 +253,15 @@ RecoilTelemetry RecoilEngine::snapshot() const
 
 bool RecoilEngine::isPhysicalButtonDown(const QString &button) const
 {
-    if (button == QStringLiteral("left") && m_vfLmb) return true;
-    if (button == QStringLiteral("right") && m_vfRmb) return true;
-    if (button == QStringLiteral("mb4") && m_vfMb4) return true;
-    if (button == QStringLiteral("mb5") && m_vfMb5) return true;
+    const Qt::MouseButton qtBtn = UniversalInput::mouseButtonFromToken(button);
+    if (qtBtn != Qt::NoButton && m_vfMouseButtons.contains(static_cast<int>(qtBtn))) {
+        return true;
+    }
 
 #ifdef Q_OS_MACOS
-    if (button == QStringLiteral("left")) {
-        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
-    }
-    if (button == QStringLiteral("right")) {
-        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonRight);
-    }
-    if (button == QStringLiteral("mb4")) {
-        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, static_cast<CGMouseButton>(3));
-    }
-    if (button == QStringLiteral("mb5")) {
-        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, static_cast<CGMouseButton>(4));
+    const int mbIdx = UniversalInput::macMouseButtonIndexFromToken(button);
+    if (mbIdx >= 0) {
+        return CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, static_cast<CGMouseButton>(mbIdx));
     }
 #endif
     return false;
@@ -287,11 +271,18 @@ bool RecoilEngine::isPhysicalHotkeyDown(const QString &keyName) const
 {
     const QString k = keyName.trimmed().toUpper();
     if (k.isEmpty() || k == QStringLiteral("NONE")) return false;
-    if (k == QStringLiteral("MB4")) return isPhysicalButtonDown(QStringLiteral("mb4"));
-    if (k == QStringLiteral("MB5")) return isPhysicalButtonDown(QStringLiteral("mb5"));
+
+    if (UniversalInput::mouseButtonFromToken(k) != Qt::NoButton) {
+        return isPhysicalButtonDown(k);
+    }
+
+    const int qtKey = UniversalInput::qtKeyFromToken(k);
+    if (qtKey != 0 && m_vfPressedKeys.contains(qtKey)) {
+        return true;
+    }
 
 #ifdef Q_OS_MACOS
-    const int kc = macKeycodeForName(k);
+    const int kc = UniversalInput::macKeycodeFromToken(k);
     if (kc >= 0) {
         return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, static_cast<CGKeyCode>(kc));
     }
@@ -301,6 +292,7 @@ bool RecoilEngine::isPhysicalHotkeyDown(const QString &keyName) const
 
 bool RecoilEngine::isShiftDown() const
 {
+    if (m_vfPressedKeys.contains(Qt::Key_Shift)) return true;
 #ifdef Q_OS_MACOS
     return CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 56)
         || CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 60);
@@ -316,8 +308,15 @@ bool RecoilEngine::isTriggerActive(bool lmb, bool rmb) const
     if (m == QStringLiteral("always")) return true;
     if (m == QStringLiteral("lmb_ads")) return rmb && lmb;
     if (m == QStringLiteral("rmb")) return rmb;
-    if (m == QStringLiteral("mb4")) return isPhysicalButtonDown(QStringLiteral("mb4"));
-    if (m == QStringLiteral("mb5")) return isPhysicalButtonDown(QStringLiteral("mb5"));
+    if (m == QStringLiteral("mmb")) return isPhysicalButtonDown(QStringLiteral("MMB"));
+    if (m == QStringLiteral("mb4")) return isPhysicalButtonDown(QStringLiteral("MB4"));
+    if (m == QStringLiteral("mb5")) return isPhysicalButtonDown(QStringLiteral("MB5"));
+    if (m.startsWith(QStringLiteral("custom:"))) {
+        return isPhysicalHotkeyDown(m.mid(7));
+    }
+    if (m.startsWith(QStringLiteral("ads_custom:"))) {
+        return rmb && isPhysicalHotkeyDown(m.mid(11));
+    }
     return lmb;
 }
 
@@ -325,25 +324,26 @@ void RecoilEngine::pollGlobalInputs(qint64 nowNs)
 {
     if (!m_hotkeys.enabled) return;
 
-    struct Binding {
-        const char *action;
-        QString key;
+    QList<QPair<QString, QString>> bindings = {
+        {QStringLiteral("toggle_arm"), m_hotkeys.toggleArm},
+        {QStringLiteral("next_preset"), m_hotkeys.nextPreset},
+        {QStringLiteral("prev_preset"), m_hotkeys.prevPreset},
+        {QStringLiteral("cycle_scope"), m_hotkeys.cycleScope},
+        {QStringLiteral("down_dec"), m_hotkeys.downDec},
+        {QStringLiteral("down_inc"), m_hotkeys.downInc},
     };
-    const Binding bindings[] = {
-        {"toggle_arm", m_hotkeys.toggleArm},
-        {"next_preset", m_hotkeys.nextPreset},
-        {"prev_preset", m_hotkeys.prevPreset},
-        {"cycle_scope", m_hotkeys.cycleScope},
-        {"down_dec", m_hotkeys.downDec},
-        {"down_inc", m_hotkeys.downInc},
-    };
+    for (auto it = m_presetHotkeys.constBegin(); it != m_presetHotkeys.constEnd(); ++it) {
+        if (!it.value().isEmpty() && it.value().compare(QStringLiteral("NONE"), Qt::CaseInsensitive) != 0) {
+            bindings.push_back({QStringLiteral("preset:") + it.key(), it.value()});
+        }
+    }
 
-    for (const Binding &b : bindings) {
-        if (b.key.isEmpty() || b.key.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) {
+    for (const auto &b : bindings) {
+        if (b.second.isEmpty() || b.second.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) {
             continue;
         }
-        const QString act = QString::fromLatin1(b.action);
-        const bool pressed = isPhysicalHotkeyDown(b.key);
+        const QString &act = b.first;
+        const bool pressed = isPhysicalHotkeyDown(b.second);
         const bool wasPressed = m_hkPrev.value(act, false);
         m_hkPrev.insert(act, pressed);
 

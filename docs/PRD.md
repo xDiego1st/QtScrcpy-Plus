@@ -153,6 +153,8 @@ sequenceDiagram
 | Android → Desktop | `SAVE_B64 <base64_json>` | Simpan hasil edit posisi tombol di layar HP langsung ke Desktop & auto-apply |
 | Desktop → Android | `SAVED AUTO_APPLIED` | Konfirmasi penyimpanan & penerapan instan di Desktop |
 | Android → Desktop | `SWITCH_PROFILE <filename.json>` | Ganti profil keymap aktif di Desktop dari HP |
+| Android → Desktop | `CAPTURE_KEY_REQ` | **v1.1.0:** Meminta Desktop menangkap tombol keyboard/mouse/scroll fisik berikutnya |
+| Desktop → Android | `CAPTURED_KEY <rawKey> <shortLabel>` | **v1.1.0:** Mengirim hasil tangkapan tombol fisik ke Live Editor Android untuk tambah/rebind |
 | Android → Desktop | `SYNC_REQ` | Meminta pengiriman ulang profil & keymap aktif |
 
 ---

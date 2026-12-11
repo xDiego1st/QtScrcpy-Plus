@@ -103,8 +103,16 @@ public final class OverlayService extends Service {
     private TextView editInfoText;
     private TextView snapChipView;
     private LinearLayout nudgeRow;
+    private View rebindBtnView;
     private View deleteBtnView;
-    private HorizontalScrollView addKeyScroll;
+    private LinearLayout keyPickerContainer;
+    private LinearLayout keyPickerModeRow;
+    private LinearLayout keyPickerCatStrip;
+    private LinearLayout keyPickerKeysStrip;
+    private TextView keyPickerHeaderLbl;
+    private String selectedAddNodeMode = "CLICK"; // CLICK | DOUBLE | DRAG | SWITCH
+    private int selectedKeyCategory = 0;
+    private boolean keyPickerRebindMode = false;
     private boolean editBarAtBottom = false;
 
     private View floatingEditBtn;
@@ -235,6 +243,9 @@ public final class OverlayService extends Service {
             if (nudgeRow != null) {
                 nudgeRow.setVisibility((x >= 0f && y >= 0f) ? View.VISIBLE : View.GONE);
             }
+            if (rebindBtnView != null) {
+                rebindBtnView.setVisibility((overlayView != null && overlayView.canRebindSelected()) ? View.VISIBLE : View.GONE);
+            }
             if (deleteBtnView != null) {
                 deleteBtnView.setVisibility(canDelete ? View.VISIBLE : View.GONE);
             }
@@ -351,10 +362,12 @@ public final class OverlayService extends Service {
         }));
 
         topRow.addView(makeChip("+ Key", Color.rgb(14, 116, 144), d, v -> {
-            if (addKeyScroll != null) {
-                addKeyScroll.setVisibility(
-                        addKeyScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE
-                );
+            if (keyPickerContainer != null) {
+                if (keyPickerContainer.getVisibility() == View.VISIBLE && !keyPickerRebindMode) {
+                    keyPickerContainer.setVisibility(View.GONE);
+                } else {
+                    openUniversalKeyPicker(false, d);
+                }
             }
         }));
         topRow.addView(makeChip("Batal", Color.rgb(153, 27, 27), d, v -> cancelEditAndRestore()));
@@ -368,7 +381,7 @@ public final class OverlayService extends Service {
         nudgeRow.setVisibility(View.GONE);
 
         TextView nudgeLbl = new TextView(this);
-        nudgeLbl.setText("Fine Nudge: ");
+        nudgeLbl.setText("Geser: ");
         nudgeLbl.setTextColor(Color.rgb(148, 163, 184));
         nudgeLbl.setTextSize(11f);
         nudgeRow.addView(nudgeLbl);
@@ -379,6 +392,9 @@ public final class OverlayService extends Service {
         nudgeRow.addView(makeChip("▼", Color.rgb(30, 41, 59), d, v -> overlayView.nudgeSelected(0f, step)));
         nudgeRow.addView(makeChip("▶", Color.rgb(30, 41, 59), d, v -> overlayView.nudgeSelected(step, 0f)));
 
+        rebindBtnView = makeChip("⇄ Ganti Key", Color.rgb(124, 58, 237), d, v -> openUniversalKeyPicker(true, d));
+        nudgeRow.addView(rebindBtnView);
+
         deleteBtnView = makeChip("Hapus", Color.rgb(185, 28, 28), d, v -> {
             if (overlayView != null && overlayView.deleteSelected()) {
                 KeymapParser.KeymapData cur = overlayView.getKeymapData();
@@ -388,35 +404,40 @@ public final class OverlayService extends Service {
         nudgeRow.addView(deleteBtnView);
         container.addView(nudgeRow);
 
-        addKeyScroll = new HorizontalScrollView(this);
-        addKeyScroll.setVisibility(View.GONE);
-        addKeyScroll.setPadding(0, Math.round(6 * d), 0, 0);
-        LinearLayout keyStrip = new LinearLayout(this);
-        keyStrip.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] quickKeys = {
-                {"Key_F", "F"}, {"Key_G", "G"}, {"Key_H", "H"}, {"Key_V", "V"}, {"Key_B", "B"},
-                {"Key_Q", "Q"}, {"Key_E", "E"}, {"Key_R", "R"}, {"Key_T", "T"}, {"Key_X", "X"},
-                {"Key_C", "C"}, {"Key_Z", "Z"}, {"Key_1", "1"}, {"Key_2", "2"}, {"Key_3", "3"},
-                {"Key_4", "4"}, {"Key_5", "5"}, {"Key_6", "6"}, {"Key_Shift", "SHF"},
-                {"Key_Control", "CTR"}, {"Key_Alt", "ALT"}, {"Key_Space", "SPC"},
-                {"XButton1", "MB4"}, {"XButton2", "MB5"}
-        };
-        for (String[] pair : quickKeys) {
-            keyStrip.addView(makeChip(pair[1], Color.rgb(24, 52, 86), d, v -> {
-                KeymapParser.KeymapData cur = overlayView != null ? overlayView.getKeymapData() : null;
-                if (cur != null) {
-                    overlayView.pushUndoSnapshot();
-                    KeymapParser.ClickNode added = cur.addClickNode(pair[0], "Key " + pair[1], 0.50f, 0.50f);
-                    if (added != null) {
-                        loadedNodesCount = cur.totalCount();
-                        overlayView.selectClickNode(added);
-                        addKeyScroll.setVisibility(View.GONE);
-                    }
-                }
-            }));
-        }
-        addKeyScroll.addView(keyStrip);
-        container.addView(addKeyScroll);
+        // Universal All-Keys & Mouse/Wheel Picker Drawer
+        keyPickerContainer = new LinearLayout(this);
+        keyPickerContainer.setOrientation(LinearLayout.VERTICAL);
+        keyPickerContainer.setPadding(0, Math.round(7 * d), 0, 0);
+        keyPickerContainer.setVisibility(View.GONE);
+
+        // Row A: Action Mode + Live Desktop Key Capture
+        HorizontalScrollView modeScroll = new HorizontalScrollView(this);
+        modeScroll.setHorizontalScrollBarEnabled(false);
+        keyPickerModeRow = new LinearLayout(this);
+        keyPickerModeRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyPickerModeRow.setGravity(Gravity.CENTER_VERTICAL);
+        modeScroll.addView(keyPickerModeRow);
+        keyPickerContainer.addView(modeScroll);
+
+        // Row B: Category Tabs (Mouse/Wheel, A-Z, 0-9, F1-F12, Mod/Nav, Simbol)
+        HorizontalScrollView catScroll = new HorizontalScrollView(this);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        catScroll.setPadding(0, Math.round(5 * d), 0, 0);
+        keyPickerCatStrip = new LinearLayout(this);
+        keyPickerCatStrip.setOrientation(LinearLayout.HORIZONTAL);
+        catScroll.addView(keyPickerCatStrip);
+        keyPickerContainer.addView(catScroll);
+
+        // Row C: Keys in Active Category
+        HorizontalScrollView keysScroll = new HorizontalScrollView(this);
+        keysScroll.setHorizontalScrollBarEnabled(false);
+        keysScroll.setPadding(0, Math.round(5 * d), 0, 0);
+        keyPickerKeysStrip = new LinearLayout(this);
+        keyPickerKeysStrip.setOrientation(LinearLayout.HORIZONTAL);
+        keysScroll.addView(keyPickerKeysStrip);
+        keyPickerContainer.addView(keysScroll);
+
+        container.addView(keyPickerContainer);
 
         editToolbarView = container;
         editToolbarParams = new WindowManager.LayoutParams(
@@ -430,6 +451,154 @@ public final class OverlayService extends Service {
         editToolbarParams.y = Math.round(14 * d);
 
         windowManager.addView(editToolbarView, editToolbarParams);
+    }
+
+    private void openUniversalKeyPicker(boolean rebindMode, float d) {
+        if (keyPickerContainer == null) return;
+        keyPickerRebindMode = rebindMode;
+        keyPickerContainer.setVisibility(View.VISIBLE);
+        rebuildKeyPickerUi(d);
+    }
+
+    private void applyPickedKey(String rawKey, String displayLabel) {
+        if (overlayView == null || rawKey == null || rawKey.isEmpty()) return;
+        KeymapParser.KeymapData cur = overlayView.getKeymapData();
+        if (cur == null) return;
+
+        if (keyPickerRebindMode && overlayView.canRebindSelected()) {
+            if (overlayView.rebindSelected(rawKey)) {
+                Toast.makeText(this, "Tombol diubah ke " + displayLabel, Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            overlayView.pushUndoSnapshot();
+            if ("DRAG".equals(selectedAddNodeMode)) {
+                KeymapParser.DragNode added = cur.addDragNode(rawKey, "Swipe " + displayLabel, 0.50f, 0.56f);
+                if (added != null) {
+                    loadedNodesCount = cur.totalCount();
+                    overlayView.selectDragNode(added);
+                }
+            } else {
+                KeymapParser.ClickNode added = cur.addClickNodeWithMode(
+                        selectedAddNodeMode, rawKey, "Key " + displayLabel, 0.50f, 0.50f);
+                if (added != null) {
+                    loadedNodesCount = cur.totalCount();
+                    overlayView.selectClickNode(added);
+                }
+            }
+        }
+        if (keyPickerContainer != null) {
+            keyPickerContainer.setVisibility(View.GONE);
+        }
+        keyPickerRebindMode = false;
+    }
+
+    private void rebuildKeyPickerUi(float d) {
+        if (keyPickerModeRow == null || keyPickerCatStrip == null || keyPickerKeysStrip == null) return;
+
+        // 1. Rebuild Row A (Header/Mode + Live Desktop Capture)
+        keyPickerModeRow.removeAllViews();
+        keyPickerHeaderLbl = new TextView(this);
+        keyPickerHeaderLbl.setText(keyPickerRebindMode ? "Ganti Tombol:" : "Aksi:");
+        keyPickerHeaderLbl.setTextColor(Color.rgb(56, 189, 248));
+        keyPickerHeaderLbl.setTextSize(11f);
+        keyPickerHeaderLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        keyPickerHeaderLbl.setPadding(Math.round(4 * d), 0, Math.round(4 * d), 0);
+        keyPickerModeRow.addView(keyPickerHeaderLbl);
+
+        keyPickerModeRow.addView(makeChip("🎯 Tangkap PC/Mac", Color.rgb(16, 128, 96), d, v -> {
+            if (desktopConnected) {
+                sendLineAsync("CAPTURE_KEY_REQ");
+                Toast.makeText(this, "Tekan tombol keyboard / mouse / scroll apa saja di PC/Mac!", Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Desktop QtScrcpy Plus belum tersambung", Toast.LENGTH_SHORT).show();
+            }
+        }));
+
+        if (!keyPickerRebindMode) {
+            String[][] modes = {
+                    {"CLICK", "Tap"}, {"DOUBLE", "2× Tap"}, {"DRAG", "Swipe/Drag"}, {"SWITCH", "Toggle Kursor"}
+            };
+            for (String[] m : modes) {
+                boolean active = m[0].equals(selectedAddNodeMode);
+                keyPickerModeRow.addView(makeChip(m[1],
+                        active ? Color.rgb(14, 116, 144) : Color.rgb(30, 41, 59), d, v -> {
+                            selectedAddNodeMode = m[0];
+                            rebuildKeyPickerUi(d);
+                        }));
+            }
+        }
+
+        // 2. Rebuild Row B (Categories)
+        keyPickerCatStrip.removeAllViews();
+        String[] cats = {"Mouse & Wheel", "Huruf A–Z", "Angka 0–9", "F1–F12", "Mod & Nav", "Simbol"};
+        for (int i = 0; i < cats.length; i++) {
+            final int idx = i;
+            boolean active = (i == selectedKeyCategory);
+            keyPickerCatStrip.addView(makeChip(cats[i],
+                    active ? Color.rgb(37, 99, 235) : Color.rgb(22, 32, 50), d, v -> {
+                        selectedKeyCategory = idx;
+                        rebuildKeyPickerUi(d);
+                    }));
+        }
+
+        // 3. Rebuild Row C (Full Key Catalog for active category)
+        keyPickerKeysStrip.removeAllViews();
+        String[][] items = getKeyCatalogForCategory(selectedKeyCategory);
+        for (String[] pair : items) {
+            keyPickerKeysStrip.addView(makeChip(pair[1], Color.rgb(24, 52, 86), d,
+                    v -> applyPickedKey(pair[0], pair[1])));
+        }
+    }
+
+    private static String[][] getKeyCatalogForCategory(int cat) {
+        switch (cat) {
+            case 0: // Mouse & Scroll Wheel
+                return new String[][]{
+                        {"LeftButton", "LMB"}, {"RightButton", "RMB"}, {"MiddleButton", "MMB"},
+                        {"XButton1", "MB4"}, {"XButton2", "MB5"},
+                        {"ExtraButton3", "MB6"}, {"ExtraButton4", "MB7"}, {"ExtraButton5", "MB8"},
+                        {"ExtraButton6", "MB9"}, {"ExtraButton7", "MB10"}, {"ExtraButton8", "MB11"},
+                        {"ExtraButton9", "MB12"},
+                        {"WheelUp", "WH▲"}, {"WheelDown", "WH▼"}, {"WheelLeft", "WH◀"}, {"WheelRight", "WH▶"}
+                };
+            case 1: // Full A-Z Alphabet
+                String[][] az = new String[26][2];
+                for (int i = 0; i < 26; i++) {
+                    char c = (char) ('A' + i);
+                    az[i][0] = "Key_" + c;
+                    az[i][1] = String.valueOf(c);
+                }
+                return az;
+            case 2: // Numbers 0-9 + Numpad math
+                return new String[][]{
+                        {"Key_1", "1"}, {"Key_2", "2"}, {"Key_3", "3"}, {"Key_4", "4"}, {"Key_5", "5"},
+                        {"Key_6", "6"}, {"Key_7", "7"}, {"Key_8", "8"}, {"Key_9", "9"}, {"Key_0", "0"},
+                        {"Key_Plus", "+"}, {"Key_Asterisk", "*"}
+                };
+            case 3: // Function Keys F1-F12
+                String[][] fn = new String[12][2];
+                for (int i = 0; i < 12; i++) {
+                    fn[i][0] = "Key_F" + (i + 1);
+                    fn[i][1] = "F" + (i + 1);
+                }
+                return fn;
+            case 4: // Modifiers & Navigation
+                return new String[][]{
+                        {"Key_Space", "SPC"}, {"Key_Tab", "TAB"}, {"Key_CapsLock", "CAPS"},
+                        {"Key_Shift", "SHF"}, {"Key_Control", "CTRL"}, {"Key_Meta", "MCTR"}, {"Key_Alt", "ALT"},
+                        {"Key_Escape", "ESC"}, {"Key_Return", "ENT"}, {"Key_Backspace", "BS"},
+                        {"Key_Delete", "DEL"}, {"Key_Insert", "INS"},
+                        {"Key_Home", "HOME"}, {"Key_End", "END"}, {"Key_PageUp", "PGUP"}, {"Key_PageDown", "PGDN"},
+                        {"Key_Up", "▲"}, {"Key_Down", "▼"}, {"Key_Left", "◀"}, {"Key_Right", "▶"}
+                };
+            default: // Symbols & Punctuation
+                return new String[][]{
+                        {"Key_QuoteLeft", "~"}, {"Key_Minus", "-"}, {"Key_Equal", "="},
+                        {"Key_BracketLeft", "["}, {"Key_BracketRight", "]"}, {"Key_Backslash", "\\"},
+                        {"Key_Semicolon", ";"}, {"Key_Apostrophe", "'"}, {"Key_Comma", ","},
+                        {"Key_Period", "."}, {"Key_Slash", "/"}
+                };
+        }
     }
 
     private void toggleToolbarPosition() {
@@ -480,8 +649,14 @@ public final class OverlayService extends Service {
         editInfoText = null;
         snapChipView = null;
         nudgeRow = null;
+        rebindBtnView = null;
         deleteBtnView = null;
-        addKeyScroll = null;
+        keyPickerContainer = null;
+        keyPickerModeRow = null;
+        keyPickerCatStrip = null;
+        keyPickerKeysStrip = null;
+        keyPickerHeaderLbl = null;
+        keyPickerRebindMode = false;
     }
 
     private TextView makeChip(String text, int bgColor, float d, View.OnClickListener listener) {
@@ -885,6 +1060,16 @@ public final class OverlayService extends Service {
                     boolean vis = "1".equals(line.substring(2).trim());
                     prefs.edit().putBoolean(KEY_LAYOUT_VISIBLE, vis).apply();
                     if (overlayView != null) overlayView.setLayoutVisible(vis);
+                } else if (line.startsWith("CAPTURED_KEY ")) {
+                    String rest = line.substring(13).trim();
+                    int sp = rest.indexOf(' ');
+                    final String rawKey = sp > 0 ? rest.substring(0, sp).trim() : rest;
+                    final String lbl = sp > 0 ? rest.substring(sp + 1).trim() : KeymapParser.formatKey(rawKey);
+                    mainHandler.post(() -> {
+                        if (editModeActive && !rawKey.isEmpty()) {
+                            applyPickedKey(rawKey, lbl);
+                        }
+                    });
                 } else if (line.startsWith("V ")) {
                     boolean vis = "1".equals(line.substring(2).trim());
                     prefs.edit().putBoolean(KEY_CURSOR_ENABLED, vis).apply();

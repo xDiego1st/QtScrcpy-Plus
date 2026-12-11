@@ -36,6 +36,8 @@
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QSpinBox>
+#include <QHeaderView>
+#include <QTableWidget>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTcpSocket>
@@ -52,6 +54,7 @@
 #include "../groupcontroller/groupcontroller.h"
 #include "../recoil/recoilengine.h"
 #include "../recoil/recoilstudiowidget.h"
+#include "../recoil/universalkey.h"
 #include "../companion/adbhelper.h"
 #include "../companion/companioninstaller.h"
 #include "../companion/overlaysyncbridge.h"
@@ -236,6 +239,7 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
 
 Dialog::~Dialog()
 {
+    stopRemoteKeyCaptureForPhone();
     qDebug() << "~Dialog()";
     updateBootConfig(false);
     qsc::IDeviceManage::getInstance().disconnectAllDevice();
@@ -1902,7 +1906,7 @@ QWidget *Dialog::createStudioHeaderUi()
     titleRow->setSpacing(8);
     auto *titleLbl = new QLabel(QStringLiteral("QtScrcpy Plus"), bar);
     titleLbl->setProperty("role", "title");
-    auto *verBadge = new QLabel(QStringLiteral("v1.0.0 • by xDiego1st"), bar);
+    auto *verBadge = new QLabel(QStringLiteral("v1.1.0 • by xDiego1st"), bar);
     verBadge->setProperty("role", "badge");
     titleRow->addWidget(titleLbl);
     titleRow->addWidget(verBadge);
@@ -2194,6 +2198,101 @@ void Dialog::initEmulatorProTab(QWidget *parent)
     sensBtnRow->addStretch();
     sensLayout->addLayout(sensBtnRow);
     root->addWidget(sensBox);
+
+    // === CARD 1B: UNIVERSAL KEYMAP BUTTON MANAGER (ALL KEYBOARD, MOUSE MB1-MB24 & SCROLL WHEEL) ===
+    auto *nodeMgrBox = new QGroupBox(
+        QStringLiteral("Manajer Tombol Keymap Universal (Semua Keyboard, Mouse MB1–MB24 & Scroll Wheel)"), content);
+    auto *nodeMgrLayout = new QVBoxLayout(nodeMgrBox);
+    nodeMgrLayout->setSpacing(8);
+
+    m_keymapNodesTable = new QTableWidget(0, 4, nodeMgrBox);
+    m_keymapNodesTable->setHorizontalHeaderLabels({
+        QStringLiteral("Fungsi / Label"), QStringLiteral("Tombol"), QStringLiteral("Tipe Aksi"), QStringLiteral("Posisi (X, Y)")
+    });
+    m_keymapNodesTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_keymapNodesTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_keymapNodesTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_keymapNodesTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    m_keymapNodesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_keymapNodesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_keymapNodesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_keymapNodesTable->setMinimumHeight(140);
+    m_keymapNodesTable->setMaximumHeight(210);
+    connect(m_keymapNodesTable, &QTableWidget::itemSelectionChanged, this, [this]() {
+        const int r = m_keymapNodesTable->currentRow();
+        if (r < 0) return;
+        QTableWidgetItem *it0 = m_keymapNodesTable->item(r, 0);
+        QTableWidgetItem *it1 = m_keymapNodesTable->item(r, 1);
+        QTableWidgetItem *it2 = m_keymapNodesTable->item(r, 2);
+        if (it0 && m_kmNodeCommentEdit) m_kmNodeCommentEdit->setText(it0->text());
+        if (it1 && m_kmNodeKeyBtn) m_kmNodeKeyBtn->setValue(it1->data(Qt::UserRole).toString());
+        if (it2 && m_kmNodeTypeBox) {
+            const int idx = m_kmNodeTypeBox->findData(it2->data(Qt::UserRole).toString());
+            if (idx >= 0) m_kmNodeTypeBox->setCurrentIndex(idx);
+        }
+        if (it0 && m_kmNodeXSpin && m_kmNodeYSpin) {
+            const QPointF p = it0->data(Qt::UserRole + 1).toPointF();
+            m_kmNodeXSpin->setValue(p.x());
+            m_kmNodeYSpin->setValue(p.y());
+        }
+    });
+    nodeMgrLayout->addWidget(m_keymapNodesTable);
+
+    auto *nodeFormGrid = new QGridLayout();
+    nodeFormGrid->setSpacing(8);
+    m_kmNodeCommentEdit = new QLineEdit(nodeMgrBox);
+    m_kmNodeCommentEdit->setPlaceholderText(QStringLiteral("Contoh: Ganti Senjata / Scope / Granat"));
+
+    m_kmNodeTypeBox = new QComboBox(nodeMgrBox);
+    m_kmNodeTypeBox->addItem(QStringLiteral("Tap (KMT_CLICK)"), QStringLiteral("CLICK"));
+    m_kmNodeTypeBox->addItem(QStringLiteral("Double Tap (KMT_CLICK_TWICE)"), QStringLiteral("DOUBLE"));
+    m_kmNodeTypeBox->addItem(QStringLiteral("Swipe / Drag (KMT_DRAG)"), QStringLiteral("DRAG"));
+    m_kmNodeTypeBox->addItem(QStringLiteral("Toggle Kursor (switchMap)"), QStringLiteral("SWITCH"));
+
+    m_kmNodeKeyBtn = new UniversalInput::KeyCaptureButton(
+        UniversalInput::KeyCaptureButton::KeymapNameMode, true, nodeMgrBox);
+    m_kmNodeKeyBtn->setValue(QStringLiteral("Key_F"));
+
+    m_kmNodeXSpin = makeSpin(0.01, 0.99, 0.01, 3);
+    m_kmNodeXSpin->setValue(0.50);
+    m_kmNodeYSpin = makeSpin(0.01, 0.99, 0.01, 3);
+    m_kmNodeYSpin->setValue(0.50);
+
+    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Fungsi:"), nodeMgrBox), 0, 0);
+    nodeFormGrid->addWidget(m_kmNodeCommentEdit, 0, 1);
+    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Tipe:"), nodeMgrBox), 0, 2);
+    nodeFormGrid->addWidget(m_kmNodeTypeBox, 0, 3);
+
+    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Tombol (Rekam):"), nodeMgrBox), 1, 0);
+    nodeFormGrid->addWidget(m_kmNodeKeyBtn, 1, 1);
+    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Pos X / Y:"), nodeMgrBox), 1, 2);
+    auto *xyRow = new QHBoxLayout();
+    xyRow->setSpacing(6);
+    xyRow->addWidget(m_kmNodeXSpin);
+    xyRow->addWidget(m_kmNodeYSpin);
+    nodeFormGrid->addLayout(xyRow, 1, 3);
+    nodeMgrLayout->addLayout(nodeFormGrid);
+
+    auto *nodeBtnRow = new QHBoxLayout();
+    nodeBtnRow->setSpacing(8);
+    auto *addNodeBtn = new QPushButton(QStringLiteral("+ Tambah Tombol & Apply"), nodeMgrBox);
+    addNodeBtn->setProperty("btnRole", "success");
+    connect(addNodeBtn, &QPushButton::clicked, this, [this]() { addOrUpdateKeymapNode(false); });
+
+    auto *updNodeBtn = new QPushButton(QStringLiteral("⇄ Update Terpilih"), nodeMgrBox);
+    updNodeBtn->setProperty("btnRole", "primary");
+    connect(updNodeBtn, &QPushButton::clicked, this, [this]() { addOrUpdateKeymapNode(true); });
+
+    auto *delNodeBtn = new QPushButton(QStringLiteral("Hapus Terpilih"), nodeMgrBox);
+    delNodeBtn->setProperty("btnRole", "danger");
+    connect(delNodeBtn, &QPushButton::clicked, this, &Dialog::deleteSelectedKeymapNode);
+
+    nodeBtnRow->addWidget(addNodeBtn);
+    nodeBtnRow->addWidget(updNodeBtn);
+    nodeBtnRow->addWidget(delNodeBtn);
+    nodeBtnRow->addStretch();
+    nodeMgrLayout->addLayout(nodeBtnRow);
+    root->addWidget(nodeMgrBox);
 
     // === CARD 2: COMPANION AUTO-INSTALLER, SYNC BRIDGE & CONNECTION DOCTOR ===
     auto *toolsBox = new QGroupBox(QStringLiteral("QtScrcpy Plus Companion (Auto-ADB Installer) & Connection Doctor"), content);
@@ -2526,6 +2625,7 @@ void Dialog::loadKeymapTuningFromJson()
             break;
         }
     }
+    refreshKeymapNodesTable();
 }
 
 void Dialog::saveKeymapTuningToJson()
@@ -2788,8 +2888,255 @@ void Dialog::setupRecoilAndCompanionIntegration()
                     outLog(QStringLiteral("[OverlayBridge] Profil keymap dialihkan dari HP -> %1").arg(profileName));
                 }
             });
+    connect(m_overlayBridge, &Companion::OverlaySyncBridge::remoteKeyCaptureRequested, this,
+            &Dialog::startRemoteKeyCaptureForPhone);
+
+    m_remoteCaptureTimeout.setSingleShot(true);
+    connect(&m_remoteCaptureTimeout, &QTimer::timeout, this, [this]() {
+        if (m_remoteCaptureActive) {
+            stopRemoteKeyCaptureForPhone();
+            outLog(QStringLiteral("[KeyCapture] Waktu tangkap tombol untuk HP habis (10 detik)."));
+        }
+    });
 
     updateConnectionDoctorBadges();
+}
+
+void Dialog::refreshKeymapNodesTable()
+{
+    if (!m_keymapNodesTable || !ui->gameBox) return;
+    m_keymapNodesTable->setRowCount(0);
+    const QString fileName = ui->gameBox->currentText().trimmed();
+    if (fileName.isEmpty()) return;
+
+    QString fullPath = QDir(getKeyMapPath()).filePath(fileName);
+    if (!QFileInfo::exists(fullPath)) {
+        fullPath = QDir(getDefaultKeyMapPath()).filePath(fileName);
+    }
+    QFile f(fullPath);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) return;
+
+    const QJsonArray nodes = doc.object().value(QStringLiteral("keyMapNodes")).toArray();
+    for (int i = 0; i < nodes.size(); ++i) {
+        const QJsonObject obj = nodes.at(i).toObject();
+        const QString type = obj.value(QStringLiteral("type")).toString();
+        if (type != QStringLiteral("KMT_CLICK")
+            && type != QStringLiteral("KMT_CLICK_TWICE")
+            && type != QStringLiteral("KMT_DRAG")) {
+            continue;
+        }
+        const QString comment = obj.value(QStringLiteral("comment")).toString();
+        const QString rawKey = obj.value(QStringLiteral("key")).toString();
+        const bool switchMap = obj.value(QStringLiteral("switchMap")).toBool(false);
+        const QJsonObject posObj = (type == QStringLiteral("KMT_DRAG"))
+            ? obj.value(QStringLiteral("startPos")).toObject()
+            : obj.value(QStringLiteral("pos")).toObject();
+        const double px = posObj.value(QStringLiteral("x")).toDouble(0.5);
+        const double py = posObj.value(QStringLiteral("y")).toDouble(0.5);
+
+        QString modeCode = QStringLiteral("CLICK");
+        QString modeLabel = QStringLiteral("Tap");
+        if (type == QStringLiteral("KMT_CLICK_TWICE")) {
+            modeCode = QStringLiteral("DOUBLE");
+            modeLabel = QStringLiteral("2× Tap");
+        } else if (type == QStringLiteral("KMT_DRAG")) {
+            modeCode = QStringLiteral("DRAG");
+            modeLabel = QStringLiteral("Swipe/Drag");
+        } else if (switchMap) {
+            modeCode = QStringLiteral("SWITCH");
+            modeLabel = QStringLiteral("Toggle Kursor");
+        }
+
+        const int row = m_keymapNodesTable->rowCount();
+        m_keymapNodesTable->insertRow(row);
+        auto *c0 = new QTableWidgetItem(comment.isEmpty() ? UniversalInput::shortLabelFromKeymapName(rawKey) : comment);
+        c0->setData(Qt::UserRole, i); // exact index in keyMapNodes JSON array
+        c0->setData(Qt::UserRole + 1, QPointF(px, py));
+        auto *c1 = new QTableWidgetItem(QStringLiteral("%1 (%2)").arg(UniversalInput::shortLabelFromKeymapName(rawKey), rawKey));
+        c1->setData(Qt::UserRole, rawKey);
+        auto *c2 = new QTableWidgetItem(modeLabel);
+        c2->setData(Qt::UserRole, modeCode);
+        auto *c3 = new QTableWidgetItem(QStringLiteral("%1, %2").arg(px, 0, 'f', 3).arg(py, 0, 'f', 3));
+
+        m_keymapNodesTable->setItem(row, 0, c0);
+        m_keymapNodesTable->setItem(row, 1, c1);
+        m_keymapNodesTable->setItem(row, 2, c2);
+        m_keymapNodesTable->setItem(row, 3, c3);
+    }
+}
+
+void Dialog::addOrUpdateKeymapNode(bool updateSelected)
+{
+    if (!ui->gameBox || !m_kmNodeKeyBtn || !m_kmNodeTypeBox) return;
+    const QString fileName = ui->gameBox->currentText().trimmed();
+    if (fileName.isEmpty()) return;
+
+    const QString userPath = QDir(getKeyMapPath()).filePath(fileName);
+    const QString readPath = QFileInfo::exists(userPath) ? userPath : QDir(getDefaultKeyMapPath()).filePath(fileName);
+    QFile f(readPath);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    f.close();
+    if (!doc.isObject()) return;
+
+    QJsonObject root = doc.object();
+    QJsonArray nodes = root.value(QStringLiteral("keyMapNodes")).toArray();
+
+    const QString rawKey = m_kmNodeKeyBtn->value().trimmed();
+    if (rawKey.isEmpty()) return;
+    const QString modeCode = m_kmNodeTypeBox->currentData().toString();
+    QString comment = m_kmNodeCommentEdit ? m_kmNodeCommentEdit->text().trimmed() : QString();
+    if (comment.isEmpty()) comment = QStringLiteral("Key ") + UniversalInput::shortLabelFromKeymapName(rawKey);
+    const double px = m_kmNodeXSpin ? m_kmNodeXSpin->value() : 0.50;
+    const double py = m_kmNodeYSpin ? m_kmNodeYSpin->value() : 0.50;
+
+    QJsonObject nodeObj;
+    nodeObj.insert(QStringLiteral("comment"), comment);
+    nodeObj.insert(QStringLiteral("key"), rawKey);
+    QJsonObject posObj;
+    posObj.insert(QStringLiteral("x"), px);
+    posObj.insert(QStringLiteral("y"), py);
+
+    if (modeCode == QStringLiteral("DOUBLE")) {
+        nodeObj.insert(QStringLiteral("type"), QStringLiteral("KMT_CLICK_TWICE"));
+        nodeObj.insert(QStringLiteral("pos"), posObj);
+    } else if (modeCode == QStringLiteral("DRAG")) {
+        nodeObj.insert(QStringLiteral("type"), QStringLiteral("KMT_DRAG"));
+        nodeObj.insert(QStringLiteral("startPos"), posObj);
+        QJsonObject endPos;
+        endPos.insert(QStringLiteral("x"), px);
+        endPos.insert(QStringLiteral("y"), qBound(0.05, py - 0.14, 0.95));
+        nodeObj.insert(QStringLiteral("endPos"), endPos);
+        nodeObj.insert(QStringLiteral("dragSpeed"), 1.0);
+    } else {
+        nodeObj.insert(QStringLiteral("type"), QStringLiteral("KMT_CLICK"));
+        nodeObj.insert(QStringLiteral("pos"), posObj);
+        nodeObj.insert(QStringLiteral("switchMap"), modeCode == QStringLiteral("SWITCH"));
+    }
+
+    if (updateSelected) {
+        const int row = m_keymapNodesTable ? m_keymapNodesTable->currentRow() : -1;
+        if (row < 0) return;
+        const int jsonIdx = m_keymapNodesTable->item(row, 0)->data(Qt::UserRole).toInt();
+        if (jsonIdx < 0 || jsonIdx >= nodes.size()) return;
+        if (modeCode == QStringLiteral("DRAG") && nodes.at(jsonIdx).toObject().contains(QStringLiteral("endPos"))) {
+            nodeObj.insert(QStringLiteral("endPos"), nodes.at(jsonIdx).toObject().value(QStringLiteral("endPos")));
+        }
+        nodes.replace(jsonIdx, nodeObj);
+    } else {
+        nodes.append(nodeObj);
+    }
+
+    root.insert(QStringLiteral("keyMapNodes"), nodes);
+    QDir().mkpath(getKeyMapPath());
+    QFile outF(userPath);
+    if (!outF.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
+    outF.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    outF.close();
+
+    refreshKeymapNodesTable();
+    on_applyScriptBtn_clicked();
+    outLog(QStringLiteral("[Keymap] Tombol '%1' (%2) disimpan ke %3, diterapkan, & disinkronkan ke HP!")
+               .arg(comment, rawKey, fileName));
+}
+
+void Dialog::deleteSelectedKeymapNode()
+{
+    if (!m_keymapNodesTable || !ui->gameBox) return;
+    const int row = m_keymapNodesTable->currentRow();
+    if (row < 0) return;
+    const int jsonIdx = m_keymapNodesTable->item(row, 0)->data(Qt::UserRole).toInt();
+
+    const QString fileName = ui->gameBox->currentText().trimmed();
+    const QString userPath = QDir(getKeyMapPath()).filePath(fileName);
+    const QString readPath = QFileInfo::exists(userPath) ? userPath : QDir(getDefaultKeyMapPath()).filePath(fileName);
+    QFile f(readPath);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    f.close();
+    if (!doc.isObject()) return;
+
+    QJsonObject root = doc.object();
+    QJsonArray nodes = root.value(QStringLiteral("keyMapNodes")).toArray();
+    if (jsonIdx < 0 || jsonIdx >= nodes.size()) return;
+    nodes.removeAt(jsonIdx);
+    root.insert(QStringLiteral("keyMapNodes"), nodes);
+
+    QFile outF(userPath);
+    if (!outF.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
+    outF.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    outF.close();
+
+    refreshKeymapNodesTable();
+    on_applyScriptBtn_clicked();
+    outLog(QStringLiteral("[Keymap] Tombol terpilih dihapus dari %1 & disinkronkan ke HP.").arg(fileName));
+}
+
+void Dialog::startRemoteKeyCaptureForPhone()
+{
+    if (m_remoteCaptureActive) {
+        m_remoteCaptureTimeout.start(10000);
+        return;
+    }
+    m_remoteCaptureActive = true;
+    qApp->installEventFilter(this);
+    m_remoteCaptureTimeout.start(10000);
+    outLog(QStringLiteral("[KeyCapture] Mode Tangkap Tombol HP aktif (10 dtk): tekan tombol keyboard, tombol mouse, atau scroll wheel di Desktop sekarang!"));
+}
+
+void Dialog::stopRemoteKeyCaptureForPhone()
+{
+    if (!m_remoteCaptureActive) return;
+    m_remoteCaptureActive = false;
+    m_remoteCaptureTimeout.stop();
+    qApp->removeEventFilter(this);
+}
+
+bool Dialog::eventFilter(QObject *watched, QEvent *event)
+{
+    if (m_remoteCaptureActive && event) {
+        QString keymapName;
+        if (event->type() == QEvent::KeyPress) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if (!ke->isAutoRepeat()) {
+                if (ke->key() == Qt::Key_Escape) {
+                    stopRemoteKeyCaptureForPhone();
+                    outLog(QStringLiteral("[KeyCapture] Tangkap tombol untuk HP dibatalkan (Esc)."));
+                    return true;
+                }
+                keymapName = UniversalInput::keymapNameFromQtKey(ke->key());
+            }
+        } else if (event->type() == QEvent::MouseButtonPress) {
+            auto *me = static_cast<QMouseEvent *>(event);
+            keymapName = UniversalInput::keymapNameFromMouseButton(me->button());
+        } else if (event->type() == QEvent::Wheel) {
+            auto *we = static_cast<QWheelEvent *>(event);
+            QPoint d = we->angleDelta();
+            if (d.isNull()) d = we->pixelDelta();
+            int dir = 0;
+            if (std::abs(d.y()) >= std::abs(d.x())) {
+                if (d.y() > 0) dir = 1;
+                else if (d.y() < 0) dir = 2;
+            } else {
+                if (d.x() > 0) dir = 4;
+                else if (d.x() < 0) dir = 3;
+            }
+            if (dir > 0) keymapName = UniversalInput::keymapNameFromWheelDir(dir);
+        }
+
+        if (!keymapName.isEmpty()) {
+            stopRemoteKeyCaptureForPhone();
+            const QString shortLbl = UniversalInput::shortLabelFromKeymapName(keymapName);
+            if (m_overlayBridge) {
+                m_overlayBridge->sendCapturedKeyToPhone(keymapName, shortLbl);
+            }
+            outLog(QStringLiteral("[KeyCapture] Tombol '%1' (%2) dikirim langsung ke Companion HP ✓").arg(shortLbl, keymapName));
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void Dialog::updateConnectionDoctorBadges()
@@ -2831,7 +3178,7 @@ void Dialog::showAboutAndUpdateDialog()
     headRow->addWidget(ic);
 
     auto *tCol = new QVBoxLayout();
-    auto *tLbl = new QLabel(QStringLiteral("QtScrcpy Plus v1.0.0"), dlg);
+    auto *tLbl = new QLabel(QStringLiteral("QtScrcpy Plus v1.1.0"), dlg);
     tLbl->setProperty("role", "title");
     auto *sLbl = new QLabel(QStringLiteral("Crafted by xDiego1st • All-in-One Android Gaming & No-Recoil Studio"), dlg);
     sLbl->setProperty("role", "subtitle");
@@ -2843,9 +3190,10 @@ void Dialog::showAboutAndUpdateDialog()
     auto *infoLbl = new QLabel(QStringLiteral(
         "<b>Ekosistem Terpadu:</b><br/>"
         "• Low-Latency Mirroring (VideoToolbox + Metal ARM64, WASD 0-Drift, 360° Camera)<br/>"
-        "• Built-in NRTUI v2 No-Recoil Studio (Direct 0-Latency Touch-Delta + ~/.config/nrtui)<br/>"
+        "• Universal Input Engine (Semua Tombol Keyboard, Mouse MB1–MB24, Scroll Wheel &amp; Live Capture)<br/>"
+        "• Built-in NRTUI v2 No-Recoil Studio (Direct 0-Latency Touch-Delta + Universal Hotkey Recorder)<br/>"
         "• Native USB Overlay Sync Bridge (:27199) &amp; Smart Auto-ADB Companion Installer<br/>"
-        "• Android Companion App: <code>com.qtscrcpy.plus.companion</code> v1.0.0<br/><br/>"
+        "• Android Companion App: <code>com.qtscrcpy.plus.companion</code> v1.1.0<br/><br/>"
         "<b>Repository:</b> <a href=\"https://github.com/xDiego1st/QtScrcpy-Plus\">https://github.com/xDiego1st/QtScrcpy-Plus</a>"),
         dlg);
     infoLbl->setOpenExternalLinks(true);
@@ -2869,7 +3217,7 @@ void Dialog::showAboutAndUpdateDialog()
                             QObject::disconnect(*conn);
                             checkBtn->setEnabled(true);
                             if (ok && !tag.isEmpty()) {
-                                updateStatusLbl->setText(QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v1.0.0) ✓").arg(tag));
+                                updateStatusLbl->setText(QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v1.1.0) ✓").arg(tag));
                             } else {
                                 updateStatusLbl->setText(QStringLiteral("Tidak dapat terhubung ke GitHub Releases saat ini."));
                             }

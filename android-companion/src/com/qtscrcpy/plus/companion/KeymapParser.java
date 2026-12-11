@@ -11,9 +11,9 @@ public final class KeymapParser {
     public static final class ClickNode {
         public float x;
         public float y;
-        public final String label;
+        public String label;
         public final String comment;
-        public final String rawKey;
+        public String rawKey;
         public final boolean switchMap;
         public final boolean isSmallEyes;
         public final JSONObject posObj;
@@ -34,6 +34,20 @@ public final class KeymapParser {
             this.nodeObj = nodeObj;
         }
 
+        public void rebindKey(String newRawKey) {
+            if (newRawKey == null || newRawKey.isEmpty()) return;
+            this.rawKey = newRawKey;
+            this.label = formatKey(newRawKey);
+            if (nodeObj != null) {
+                try {
+                    nodeObj.put("key", newRawKey);
+                    if ("KMT_CLICK_TWICE".equals(nodeObj.optString("type", ""))) {
+                        this.label = this.label + "x2";
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
         public void syncToJson() {
             if (posObj != null) {
                 try {
@@ -49,7 +63,8 @@ public final class KeymapParser {
         public float startY;
         public float endX;
         public float endY;
-        public final String label;
+        public String label;
+        public String rawKey;
         public final String comment;
         public final JSONObject startObj;
         public final JSONObject endObj;
@@ -64,10 +79,22 @@ public final class KeymapParser {
             this.endX = endX;
             this.endY = endY;
             this.label = label;
+            this.rawKey = nodeObj != null ? nodeObj.optString("key", "") : "";
             this.comment = comment != null ? comment : "";
             this.startObj = startObj;
             this.endObj = endObj;
             this.nodeObj = nodeObj;
+        }
+
+        public void rebindKey(String newRawKey) {
+            if (newRawKey == null || newRawKey.isEmpty()) return;
+            this.rawKey = newRawKey;
+            this.label = formatKey(newRawKey);
+            if (nodeObj != null) {
+                try {
+                    nodeObj.put("key", newRawKey);
+                } catch (Exception ignored) {}
+            }
         }
 
         public void syncToJson() {
@@ -184,6 +211,10 @@ public final class KeymapParser {
         }
 
         public ClickNode addClickNode(String rawKey, String comment, float x, float y) {
+            return addClickNodeWithMode("CLICK", rawKey, comment, x, y);
+        }
+
+        public ClickNode addClickNodeWithMode(String mode, String rawKey, String comment, float x, float y) {
             try {
                 JSONArray nodes = root.optJSONArray("keyMapNodes");
                 if (nodes == null) {
@@ -194,23 +225,80 @@ public final class KeymapParser {
                 pos.put("x", round4(x));
                 pos.put("y", round4(y));
 
+                boolean isDouble = "DOUBLE".equals(mode);
+                boolean isSwitch = "SWITCH".equals(mode);
+
                 JSONObject obj = new JSONObject();
                 obj.put("comment", comment);
-                obj.put("type", "KMT_CLICK");
+                obj.put("type", isDouble ? "KMT_CLICK_TWICE" : "KMT_CLICK");
                 obj.put("key", rawKey);
                 obj.put("pos", pos);
-                obj.put("switchMap", false);
+                if (!isDouble) {
+                    obj.put("switchMap", isSwitch);
+                }
 
                 nodes.put(obj);
 
+                String lbl = formatKey(rawKey) + (isDouble ? "x2" : "");
                 ClickNode cn = new ClickNode(
-                        x, y, formatKey(rawKey), comment, rawKey, false, false, pos, obj
+                        x, y, lbl, comment, rawKey, isSwitch, false, pos, obj
                 );
                 clickNodes.add(cn);
                 return cn;
             } catch (Exception e) {
                 return null;
             }
+        }
+
+        public DragNode addDragNode(String rawKey, String comment, float sx, float sy) {
+            try {
+                JSONArray nodes = root.optJSONArray("keyMapNodes");
+                if (nodes == null) {
+                    nodes = new JSONArray();
+                    root.put("keyMapNodes", nodes);
+                }
+                float ex = sx;
+                float ey = Math.max(0.06f, sy - 0.14f);
+                JSONObject sp = new JSONObject();
+                sp.put("x", round4(sx));
+                sp.put("y", round4(sy));
+                JSONObject ep = new JSONObject();
+                ep.put("x", round4(ex));
+                ep.put("y", round4(ey));
+
+                JSONObject obj = new JSONObject();
+                obj.put("comment", comment);
+                obj.put("type", "KMT_DRAG");
+                obj.put("key", rawKey);
+                obj.put("startPos", sp);
+                obj.put("endPos", ep);
+                obj.put("dragSpeed", 1.0);
+                nodes.put(obj);
+
+                DragNode dn = new DragNode(sx, sy, ex, ey, formatKey(rawKey), comment, sp, ep, obj);
+                dragNodes.add(dn);
+                return dn;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        public boolean removeDragNode(DragNode target) {
+            if (target == null) return false;
+            boolean removed = dragNodes.remove(target);
+            if (!removed) return false;
+            try {
+                JSONArray nodes = root.optJSONArray("keyMapNodes");
+                if (nodes != null && target.nodeObj != null) {
+                    JSONArray rebuilt = new JSONArray();
+                    for (int i = 0; i < nodes.length(); i++) {
+                        Object item = nodes.opt(i);
+                        if (item != target.nodeObj) rebuilt.put(item);
+                    }
+                    root.put("keyMapNodes", rebuilt);
+                }
+            } catch (Exception ignored) {}
+            return true;
         }
 
         public boolean removeClickNode(ClickNode target) {
@@ -398,24 +486,59 @@ public final class KeymapParser {
             case "LeftButton": return "LMB";
             case "RightButton": return "RMB";
             case "MiddleButton": return "MMB";
-            case "XButton1": return "MB4";
-            case "XButton2": return "MB5";
+            case "XButton1":
+            case "BackButton": return "MB4";
+            case "XButton2":
+            case "ForwardButton": return "MB5";
+            case "TaskButton":
+            case "ExtraButton3": return "MB6";
+            case "WheelUp":
+            case "ScrollUp": return "WH▲";
+            case "WheelDown":
+            case "ScrollDown": return "WH▼";
+            case "WheelLeft": return "WH◀";
+            case "WheelRight": return "WH▶";
             case "Key_Space": return "SPC";
             case "Key_QuoteLeft": return "~";
+            case "Key_Minus": return "-";
+            case "Key_Equal": return "=";
+            case "Key_Plus": return "+";
+            case "Key_Asterisk": return "*";
+            case "Key_BracketLeft": return "[";
+            case "Key_BracketRight": return "]";
+            case "Key_Backslash": return "\\";
+            case "Key_Semicolon": return ";";
+            case "Key_Apostrophe": return "'";
+            case "Key_Comma": return ",";
+            case "Key_Period": return ".";
+            case "Key_Slash": return "/";
             case "Key_CapsLock": return "CAPS";
             case "Key_Tab": return "TAB";
             case "Key_Alt": return "ALT";
             case "Key_Shift": return "SHF";
-            case "Key_Control": return "CTR";
+            case "Key_Control": return "CTRL";
+            case "Key_Meta": return "MCTR";
             case "Key_Escape": return "ESC";
             case "Key_Return":
             case "Key_Enter": return "ENT";
             case "Key_Backspace": return "BS";
-            case "Key_Up": return "UP";
-            case "Key_Down": return "DN";
-            case "Key_Left": return "LT";
-            case "Key_Right": return "RT";
+            case "Key_Delete": return "DEL";
+            case "Key_Insert": return "INS";
+            case "Key_Home": return "HOME";
+            case "Key_End": return "END";
+            case "Key_PageUp": return "PGUP";
+            case "Key_PageDown": return "PGDN";
+            case "Key_Up": return "▲";
+            case "Key_Down": return "▼";
+            case "Key_Left": return "◀";
+            case "Key_Right": return "▶";
             default:
+                if (raw.startsWith("ExtraButton")) {
+                    try {
+                        int n = Integer.parseInt(raw.substring(11));
+                        return "MB" + (n + 3);
+                    } catch (Exception ignored) {}
+                }
                 if (raw.startsWith("Key_")) {
                     String s = raw.substring(4);
                     return s.length() > 4 ? s.substring(0, 4).toUpperCase() : s.toUpperCase();

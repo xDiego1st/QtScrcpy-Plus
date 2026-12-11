@@ -344,9 +344,19 @@ const KeyMap::KeyMapNode &KeyMap::getKeyMapNodeMouse(int key)
     return *m_rmapMouse.value(key, &m_invalidNode);
 }
 
+const KeyMap::KeyMapNode &KeyMap::getKeyMapNodeWheel(int wheelDir)
+{
+    return *m_rmapWheel.value(wheelDir, &m_invalidNode);
+}
+
 bool KeyMap::isSwitchOnKeyboard()
 {
     return m_switchKey.type == AT_KEY;
+}
+
+bool KeyMap::isSwitchOnWheel()
+{
+    return m_switchKey.type == AT_WHEEL;
 }
 
 int KeyMap::getSwitchKey()
@@ -373,38 +383,37 @@ void KeyMap::makeReverseMap()
 {
     m_rmapKey.clear();
     m_rmapMouse.clear();
+    m_rmapWheel.clear();
+
+    auto mapFor = [this](ActionType t) -> QMultiHash<int, KeyMapNode *> & {
+        if (t == AT_KEY) return m_rmapKey;
+        if (t == AT_WHEEL) return m_rmapWheel;
+        return m_rmapMouse;
+    };
+
     for (int i = 0; i < m_keyMapNodes.size(); ++i) {
         auto &node = m_keyMapNodes[i];
         switch (node.type) {
         case KMT_CLICK: {
-            QMultiHash<int, KeyMapNode *> &m = node.data.click.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.click.keyNode.key, &node);
+            mapFor(node.data.click.keyNode.type).insert(node.data.click.keyNode.key, &node);
         } break;
         case KMT_CLICK_TWICE: {
-            QMultiHash<int, KeyMapNode *> &m = node.data.clickTwice.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.clickTwice.keyNode.key, &node);
+            mapFor(node.data.clickTwice.keyNode.type).insert(node.data.clickTwice.keyNode.key, &node);
         } break;
         case KMT_CLICK_MULTI: {
-            QMultiHash<int, KeyMapNode *> &m = node.data.clickMulti.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.clickMulti.keyNode.key, &node);
+            mapFor(node.data.clickMulti.keyNode.type).insert(node.data.clickMulti.keyNode.key, &node);
         } break;
         case KMT_STEER_WHEEL: {
-            QMultiHash<int, KeyMapNode *> &ml = node.data.steerWheel.left.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            ml.insert(node.data.steerWheel.left.key, &node);
-            QMultiHash<int, KeyMapNode *> &mr = node.data.steerWheel.right.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            mr.insert(node.data.steerWheel.right.key, &node);
-            QMultiHash<int, KeyMapNode *> &mu = node.data.steerWheel.up.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            mu.insert(node.data.steerWheel.up.key, &node);
-            QMultiHash<int, KeyMapNode *> &md = node.data.steerWheel.down.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            md.insert(node.data.steerWheel.down.key, &node);
+            mapFor(node.data.steerWheel.left.type).insert(node.data.steerWheel.left.key, &node);
+            mapFor(node.data.steerWheel.right.type).insert(node.data.steerWheel.right.key, &node);
+            mapFor(node.data.steerWheel.up.type).insert(node.data.steerWheel.up.key, &node);
+            mapFor(node.data.steerWheel.down.type).insert(node.data.steerWheel.down.key, &node);
         } break;
         case KMT_DRAG: {
-            QMultiHash<int, KeyMapNode *> &m = node.data.drag.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.drag.keyNode.key, &node);
+            mapFor(node.data.drag.keyNode.type).insert(node.data.drag.keyNode.key, &node);
         } break;
         case KMT_ANDROID_KEY: {
-            QMultiHash<int, KeyMapNode *> &m = node.data.androidKey.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.androidKey.keyNode.key, &node);
+            mapFor(node.data.androidKey.keyNode.type).insert(node.data.androidKey.keyNode.key, &node);
         } break;
         default:
             break;
@@ -440,16 +449,86 @@ QPointF KeyMap::getItemPos(const QJsonObject &node, const QString &name)
 
 QPair<KeyMap::ActionType, int> KeyMap::getItemKey(const QJsonObject &node, const QString &name)
 {
-    QString value = getItemString(node, name);
+    QString value = getItemString(node, name).trimmed();
+    if (value.isEmpty()) {
+        return { AT_INVALID, -1 };
+    }
+
+    // 1. Direct Qt::Key and Qt::MouseButtons enum lookup (covers 300+ keys & ExtraButton1..24)
     int key = m_metaEnumKey.keyToValue(value.toStdString().c_str());
     int btn = m_metaEnumMouseButtons.keyToValue(value.toStdString().c_str());
-    if (key == -1 && btn == -1) {
-        return { AT_INVALID, -1 };
-    } else if (key != -1) {
+    if (key != -1) {
         return { AT_KEY, key };
-    } else {
+    }
+    if (btn != -1) {
         return { AT_MOUSE, btn };
     }
+
+    // 2. Scroll wheel directions
+    const QString upper = value.toUpper();
+    if (upper == QStringLiteral("WHEELUP") || upper == QStringLiteral("SCROLLUP") || upper == QStringLiteral("WHEEL_UP")) {
+        return { AT_WHEEL, WHEEL_UP };
+    }
+    if (upper == QStringLiteral("WHEELDOWN") || upper == QStringLiteral("SCROLLDOWN") || upper == QStringLiteral("WHEEL_DOWN")) {
+        return { AT_WHEEL, WHEEL_DOWN };
+    }
+    if (upper == QStringLiteral("WHEELLEFT") || upper == QStringLiteral("SCROLLLEFT") || upper == QStringLiteral("WHEEL_LEFT")) {
+        return { AT_WHEEL, WHEEL_LEFT };
+    }
+    if (upper == QStringLiteral("WHEELRIGHT") || upper == QStringLiteral("SCROLLRIGHT") || upper == QStringLiteral("WHEEL_RIGHT")) {
+        return { AT_WHEEL, WHEEL_RIGHT };
+    }
+
+    // 3. Friendly mouse button aliases (LMB/RMB/MMB/MB4..MB26)
+    if (upper == QStringLiteral("LMB") || upper == QStringLiteral("MB1")) return { AT_MOUSE, Qt::LeftButton };
+    if (upper == QStringLiteral("RMB") || upper == QStringLiteral("MB2")) return { AT_MOUSE, Qt::RightButton };
+    if (upper == QStringLiteral("MMB") || upper == QStringLiteral("MB3")) return { AT_MOUSE, Qt::MiddleButton };
+    if (upper == QStringLiteral("MB4")) return { AT_MOUSE, Qt::BackButton };
+    if (upper == QStringLiteral("MB5")) return { AT_MOUSE, Qt::ForwardButton };
+    if (upper == QStringLiteral("MB6")) return { AT_MOUSE, Qt::TaskButton };
+    if (upper.startsWith(QStringLiteral("MB"))) {
+        bool ok = false;
+        const int num = upper.mid(2).toInt(&ok);
+        if (ok && num >= 4 && num <= 27) {
+            const QByteArray extraName = QStringLiteral("ExtraButton%1").arg(num - 3).toLatin1();
+            const int extraBtn = m_metaEnumMouseButtons.keyToValue(extraName.constData());
+            if (extraBtn != -1) {
+                return { AT_MOUSE, extraBtn };
+            }
+        }
+    }
+
+    // 4. Friendly / cross-platform keyboard aliases
+    if (upper == QStringLiteral("KEY_ESC") || upper == QStringLiteral("ESC")) return { AT_KEY, Qt::Key_Escape };
+    if (upper == QStringLiteral("KEY_TILDE") || upper == QStringLiteral("KEY_BACKTICK") || upper == QStringLiteral("~")) {
+        return { AT_KEY, Qt::Key_QuoteLeft };
+    }
+    if (upper == QStringLiteral("KEY_LSHIFT") || upper == QStringLiteral("KEY_RSHIFT")) return { AT_KEY, Qt::Key_Shift };
+    if (upper == QStringLiteral("KEY_CMD") || upper == QStringLiteral("KEY_COMMAND")) {
+#ifdef Q_OS_MACOS
+        return { AT_KEY, Qt::Key_Control };
+#else
+        return { AT_KEY, Qt::Key_Meta };
+#endif
+    }
+    if (upper == QStringLiteral("KEY_MACCTRL") || upper == QStringLiteral("KEY_PHYSICALCTRL")) {
+#ifdef Q_OS_MACOS
+        return { AT_KEY, Qt::Key_Meta };
+#else
+        return { AT_KEY, Qt::Key_Control };
+#endif
+    }
+
+    // Try adding "Key_" prefix automatically if caller wrote e.g. "A", "F1", "Space"
+    if (!value.startsWith(QStringLiteral("Key_"))) {
+        const QByteArray prefixed = (QStringLiteral("Key_") + value).toLatin1();
+        const int pkey = m_metaEnumKey.keyToValue(prefixed.constData());
+        if (pkey != -1) {
+            return { AT_KEY, pkey };
+        }
+    }
+
+    return { AT_INVALID, -1 };
 }
 
 KeyMap::KeyMapType KeyMap::getItemKeyMapType(const QJsonObject &node, const QString &name)

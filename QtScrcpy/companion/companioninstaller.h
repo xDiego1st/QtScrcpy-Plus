@@ -16,8 +16,8 @@ class CompanionInstaller : public QObject
 public:
     static constexpr const char *kCompanionPackage = "com.qtscrcpy.plus.companion";
     static constexpr const char *kLegacyPackage = "com.qtscrcpy.keymapoverlay";
-    static constexpr int kBundledVersionCode = 100;
-    static constexpr const char *kBundledVersionName = "1.0.0";
+    static constexpr int kBundledVersionCode = 110;
+    static constexpr const char *kBundledVersionName = "1.1.0";
     static constexpr const char *kGithubLatestReleaseApi =
         "https://api.github.com/repos/xDiego1st/QtScrcpy-Plus/releases/latest";
 

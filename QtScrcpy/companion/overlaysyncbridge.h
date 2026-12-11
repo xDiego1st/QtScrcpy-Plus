@@ -44,11 +44,13 @@ public:
     void setRemoteEditMode(bool enabled);
     void setRemoteLayoutVisible(bool visible);
     void setRemoteCursorVisible(bool visible);
+    void sendCapturedKeyToPhone(const QString &qtKeyName, const QString &shortLabel);
 
 signals:
     void connectionStateChanged(bool connected, const QString &serial);
     void keymapSavedFromPhone(const QString &profileName);
     void profileSwitchRequestedFromPhone(const QString &profileName);
+    void remoteKeyCaptureRequested();
     void statusLog(const QString &msg);
 
 private slots:

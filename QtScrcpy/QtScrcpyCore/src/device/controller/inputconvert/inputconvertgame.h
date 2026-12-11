@@ -53,9 +53,11 @@ protected:
     // android key
     void processAndroidKey(AndroidKeycode androidKey, const QKeyEvent *from);
 
-    // mouse
+    // mouse & wheel
     bool processMouseClick(const QMouseEvent *from);
     bool processMouseMove(const QMouseEvent *from);
+    void dispatchButtonAction(const KeyMap::KeyMapNode &node, int touchKey, bool isPress);
+    void dispatchWheelTrigger(const KeyMap::KeyMapNode &node, int touchKey);
     void moveCursorTo(const QMouseEvent *from, const QPoint &localPosPixel);
     void mouseMoveStartTouch(const QMouseEvent *from);
     void mouseMoveStartTouchAt(const QPointF &startPos);
@@ -138,6 +140,9 @@ private:
         QQueue<quint32> queueTimer;
         int pressKey = 0;
     } m_dragDelayData;
+
+    // per-direction scroll wheel debounce timestamps (ms)
+    qint64 m_lastWheelTriggerMs[5] = { 0, 0, 0, 0, 0 };
 };
 
 #endif // INPUTCONVERTGAME_H

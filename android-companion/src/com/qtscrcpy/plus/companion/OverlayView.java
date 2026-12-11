@@ -338,6 +338,40 @@ public final class OverlayView extends View {
         }
     }
 
+    public void selectDragNode(KeymapParser.DragNode node) {
+        clearSelection();
+        if (node != null) {
+            activeKind = DragKind.DRAG_START;
+            selDrag = node;
+            notifySelection();
+            postInvalidate();
+        }
+    }
+
+    public boolean canRebindSelected() {
+        return (activeKind == DragKind.CLICK && selClick != null)
+                || ((activeKind == DragKind.DRAG_START || activeKind == DragKind.DRAG_END) && selDrag != null);
+    }
+
+    public boolean rebindSelected(String newRawKey) {
+        if (newRawKey == null || newRawKey.isEmpty()) return false;
+        if (activeKind == DragKind.CLICK && selClick != null) {
+            pushUndoSnapshot();
+            selClick.rebindKey(newRawKey);
+            notifySelection();
+            invalidate();
+            return true;
+        }
+        if ((activeKind == DragKind.DRAG_START || activeKind == DragKind.DRAG_END) && selDrag != null) {
+            pushUndoSnapshot();
+            selDrag.rebindKey(newRawKey);
+            notifySelection();
+            invalidate();
+            return true;
+        }
+        return false;
+    }
+
     public void clearSelection() {
         activeKind = DragKind.NONE;
         selClick = null;
@@ -419,19 +453,32 @@ public final class OverlayView extends View {
 
     public boolean deleteSelected() {
         KeymapParser.KeymapData data = this.keymapData;
-        if (data == null || activeKind != DragKind.CLICK || selClick == null || selClick.isSmallEyes) {
-            return false;
-        }
-        pushUndoSnapshot();
-        boolean ok = data.removeClickNode(selClick);
-        if (ok) {
-            clearSelection();
-            if (editListener != null) {
-                editListener.onSelectionChanged("Tombol dihapus", -1f, -1f, false);
+        if (data == null) return false;
+        if (activeKind == DragKind.CLICK && selClick != null && !selClick.isSmallEyes) {
+            pushUndoSnapshot();
+            boolean ok = data.removeClickNode(selClick);
+            if (ok) {
+                clearSelection();
+                if (editListener != null) {
+                    editListener.onSelectionChanged("Tombol dihapus", -1f, -1f, false);
+                }
+                invalidate();
             }
-            invalidate();
+            return ok;
         }
-        return ok;
+        if ((activeKind == DragKind.DRAG_START || activeKind == DragKind.DRAG_END) && selDrag != null) {
+            pushUndoSnapshot();
+            boolean ok = data.removeDragNode(selDrag);
+            if (ok) {
+                clearSelection();
+                if (editListener != null) {
+                    editListener.onSelectionChanged("Drag dihapus", -1f, -1f, false);
+                }
+                invalidate();
+            }
+            return ok;
+        }
+        return false;
     }
 
     public void updateCursor(float x, float y, boolean active) {
@@ -678,11 +725,11 @@ public final class OverlayView extends View {
                 break;
             case DRAG_START:
                 if (selDrag != null)
-                    editListener.onSelectionChanged("Drag Start (" + selDrag.label + ")", selDrag.startX, selDrag.startY, false);
+                    editListener.onSelectionChanged("Drag Start (" + selDrag.label + ")", selDrag.startX, selDrag.startY, true);
                 break;
             case DRAG_END:
                 if (selDrag != null)
-                    editListener.onSelectionChanged("Drag End (" + selDrag.label + ")", selDrag.endX, selDrag.endY, false);
+                    editListener.onSelectionChanged("Drag End (" + selDrag.label + ")", selDrag.endX, selDrag.endY, true);
                 break;
             case AIM:
                 editListener.onSelectionChanged("Aim Anchor (360° Camera)", data.aimX, data.aimY, false);

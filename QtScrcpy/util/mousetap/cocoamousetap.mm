@@ -33,26 +33,20 @@ static inline void repinCursorIfDrifted(MouseEventTapData *data, CGPoint loc, do
 
 static inline bool isGameplayCmdShieldKey(unsigned short kc)
 {
-    switch (kc) {
-    case 13: // W
-    case 0:  // A
-    case 1:  // S
-    case 2:  // D
-    case 12: // Q
-    case 14: // E
-    case 15: // R
-    case 3:  // F
-    case 8:  // C
-    case 6:  // Z
-    case 7:  // X
-    case 9:  // V
-    case 5:  // G
-    case 4:  // H (prevent Cmd+H Hide)
-    case 46: // M (prevent Cmd+M Minimize)
+    // Shield all standard gameplay keys (A-Z, 0-9, punctuation, space, tab, arrows, F1-F12)
+    // from macOS Cmd+Key shortcuts (Cmd+H Hide, Cmd+M Minimize, Cmd+W Close, etc.)
+    // while keeping Cmd+Q (12) only when user explicitly isn't in FPS lock or keeping all safe:
+    // Actually allow Cmd+Q (12)? Wait: Q is Lean-Left in PUBG/FPS! Shield Q too so Cmd+Q never quits mid-fight.
+    if (kc <= 53) { // All ANSI letters, numbers, symbols, Space(49), Backtick(50), Delete(51), Esc(53)
         return true;
-    default:
-        return false;
     }
+    if (kc >= 65 && kc <= 92) { // Keypad 0-9 & operators
+        return true;
+    }
+    if (kc >= 96 && kc <= 126) { // F1-F12, Home/End/PageUp/PageDown, Arrow keys
+        return true;
+    }
+    return false;
 }
 
 CocoaMouseTap::CocoaMouseTap(QObject *parent)

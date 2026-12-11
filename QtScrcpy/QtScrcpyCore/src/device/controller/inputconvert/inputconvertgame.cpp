@@ -4,6 +4,7 @@
 #include <QGuiApplication>
 #include <QTimer>
 #include <QTime>
+#include <QDateTime>
 #include <QRandomGenerator>
 
 #ifdef Q_OS_MACOS
@@ -13,6 +14,9 @@
 #include "inputconvertgame.h"
 
 #define CURSOR_POS_CHECK 50
+static constexpr int TOUCH_NS_MOUSE   = 0x20000000;
+static constexpr int TOUCH_NS_WHEEL   = 0x30000000;
+static constexpr int TOUCH_KEY_CAMERA = 0x40000001;
 
 InputConvertGame::InputConvertGame(Controller *controller) : InputConvertNormal(controller) {
     for (int i = 0; i < MULTI_TOUCH_MAX_NUM; ++i) {
@@ -46,7 +50,7 @@ InputConvertGame::~InputConvertGame()
 void InputConvertGame::mouseEvent(const QMouseEvent *from, const QSize &frameSize, const QSize &showSize)
 {
     // 处理开关按键
-    if (m_keyMap.isSwitchOnKeyboard() == false && m_keyMap.getSwitchKey() == static_cast<int>(from->button())) {
+    if (!m_keyMap.isSwitchOnKeyboard() && !m_keyMap.isSwitchOnWheel() && m_keyMap.getSwitchKey() == static_cast<int>(from->button())) {
         if (from->type() != QEvent::MouseButtonPress) {
             return;
         }
@@ -54,6 +58,16 @@ void InputConvertGame::mouseEvent(const QMouseEvent *from, const QSize &frameSiz
             m_needBackMouseMove = false;
         }
         return;
+    }
+
+    // Handle mouse button configured with switchMap while cursor is temporarily released
+    if (m_needBackMouseMove && m_gameMap && (QEvent::MouseButtonPress == from->type() || QEvent::MouseButtonRelease == from->type())) {
+        const KeyMap::KeyMapNode &mnode = m_keyMap.getKeyMapNodeMouse(from->button());
+        if (KeyMap::KMT_CLICK == mnode.type && mnode.data.click.switchMap) {
+            updateSize(frameSize, showSize);
+            processMouseClick(from);
+            return;
+        }
     }
 
     if (!m_needBackMouseMove && m_gameMap) {
@@ -64,7 +78,7 @@ void InputConvertGame::mouseEvent(const QMouseEvent *from, const QSize &frameSiz
                 return;
             }
         }
-        // mouse click
+        // mouse click (supports ALL mouse buttons & all action types)
         if (processMouseClick(from)) {
             return;
         }
@@ -76,8 +90,46 @@ void InputConvertGame::mouseEvent(const QMouseEvent *from, const QSize &frameSiz
 
 void InputConvertGame::wheelEvent(const QWheelEvent *from, const QSize &frameSize, const QSize &showSize)
 {
-    if (m_gameMap) {
+    if (!from) {
+        return;
+    }
+
+    QPoint delta = from->angleDelta();
+    if (delta.isNull()) {
+        delta = from->pixelDelta();
+    }
+    int wheelDir = 0;
+    if (std::abs(delta.y()) >= std::abs(delta.x())) {
+        if (delta.y() > 0) wheelDir = KeyMap::WHEEL_UP;
+        else if (delta.y() < 0) wheelDir = KeyMap::WHEEL_DOWN;
+    } else {
+        if (delta.x() > 0) wheelDir = KeyMap::WHEEL_RIGHT;
+        else if (delta.x() < 0) wheelDir = KeyMap::WHEEL_LEFT;
+    }
+
+    if (wheelDir > 0 && m_keyMap.isSwitchOnWheel() && m_keyMap.getSwitchKey() == wheelDir) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (nowMs - m_lastWheelTriggerMs[wheelDir] >= 180) {
+            m_lastWheelTriggerMs[wheelDir] = nowMs;
+            if (!switchGameMap()) {
+                m_needBackMouseMove = false;
+            }
+        }
+        return;
+    }
+
+    if (m_gameMap && !m_needBackMouseMove) {
         updateSize(frameSize, showSize);
+        if (wheelDir > 0) {
+            const KeyMap::KeyMapNode &node = m_keyMap.getKeyMapNodeWheel(wheelDir);
+            if (node.type != KeyMap::KMT_INVALID) {
+                const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                if (nowMs - m_lastWheelTriggerMs[wheelDir] >= 45) {
+                    m_lastWheelTriggerMs[wheelDir] = nowMs;
+                    dispatchWheelTrigger(node, TOUCH_NS_WHEEL | wheelDir);
+                }
+            }
+        }
     } else {
         InputConvertNormal::wheelEvent(from, frameSize, showSize);
     }
@@ -96,7 +148,38 @@ void InputConvertGame::keyEvent(const QKeyEvent *from, const QSize &frameSize, c
         return;
     }
 
-    const KeyMap::KeyMapNode &node = m_keyMap.getKeyMapNodeKey(from->key());
+    // Resolve key node with ergonomic fallbacks:
+    // 1. Direct exact Qt::Key match
+    // 2. Return <-> Numpad Enter fallback if only one is bound
+    // 3. On macOS, physical Control (Qt::Key_Meta) falls back to Qt::Key_Control if Key_Meta isn't separately bound
+    int resolvedKey = from->key();
+    const KeyMap::KeyMapNode *nodePtr = &m_keyMap.getKeyMapNodeKey(resolvedKey);
+    if (nodePtr->type == KeyMap::KMT_INVALID) {
+        if (resolvedKey == Qt::Key_Enter) {
+            const KeyMap::KeyMapNode &alt = m_keyMap.getKeyMapNodeKey(Qt::Key_Return);
+            if (alt.type != KeyMap::KMT_INVALID) {
+                nodePtr = &alt;
+                resolvedKey = Qt::Key_Return;
+            }
+        } else if (resolvedKey == Qt::Key_Return) {
+            const KeyMap::KeyMapNode &alt = m_keyMap.getKeyMapNodeKey(Qt::Key_Enter);
+            if (alt.type != KeyMap::KMT_INVALID) {
+                nodePtr = &alt;
+                resolvedKey = Qt::Key_Enter;
+            }
+        }
+#ifdef Q_OS_MACOS
+        else if (resolvedKey == Qt::Key_Meta) {
+            const KeyMap::KeyMapNode &alt = m_keyMap.getKeyMapNodeKey(Qt::Key_Control);
+            if (alt.type != KeyMap::KMT_INVALID) {
+                nodePtr = &alt;
+                resolvedKey = Qt::Key_Control;
+            }
+        }
+#endif
+    }
+    const KeyMap::KeyMapNode &node = *nodePtr;
+
     // 处理特殊按键：可以释放出鼠标的按键
     if (m_needBackMouseMove && KeyMap::KMT_CLICK == node.type && node.data.click.switchMap) {
         updateSize(frameSize, showSize);
@@ -112,7 +195,9 @@ void InputConvertGame::keyEvent(const QKeyEvent *from, const QSize &frameSize, c
         }
 
         // small eyes
-        if (m_keyMap.isValidMouseMoveMap() && from->key() == m_keyMap.getMouseMoveMap().data.mouseMove.smallEyes.key) {
+        if (m_keyMap.isValidMouseMoveMap()
+            && (from->key() == m_keyMap.getMouseMoveMap().data.mouseMove.smallEyes.key
+                || resolvedKey == m_keyMap.getMouseMoveMap().data.mouseMove.smallEyes.key)) {
             resetMouseMoveSmoothing();
             m_ctrlMouseMove.smallEyes = (QEvent::KeyPress == from->type());
 
@@ -623,7 +708,164 @@ void InputConvertGame::processAndroidKey(AndroidKeycode androidKey, const QKeyEv
     sendKeyEvent(action, androidKey);
 }
 
-// -------- mouse event --------
+// -------- mouse & wheel event --------
+
+void InputConvertGame::dispatchButtonAction(const KeyMap::KeyMapNode &node, int touchKey, bool isPress)
+{
+    switch (node.type) {
+    case KeyMap::KMT_CLICK: {
+        if (node.data.click.switchMap && !isPress) {
+            m_needBackMouseMove = !m_needBackMouseMove;
+            resetMouseMoveSmoothing();
+            if (m_needBackMouseMove) {
+                stopMouseMoveTimer();
+                mouseMoveStopTouch();
+            }
+            hideMouseCursor(!m_needBackMouseMove);
+            emit grabCursor(!m_needBackMouseMove);
+        }
+        if (isPress) {
+            int id = getTouchID(touchKey);
+            if (id < 0) id = attachTouchID(touchKey);
+            if (id >= 0) sendTouchDownEvent(id, node.data.click.keyNode.pos);
+        } else {
+            int id = getTouchID(touchKey);
+            if (id >= 0) {
+                sendTouchUpEvent(id, node.data.click.keyNode.pos);
+                detachTouchID(touchKey);
+            }
+        }
+        if (node.data.click.keyNode.androidKey != AKEYCODE_UNKNOWN) {
+            sendKeyEvent(isPress ? AKEY_EVENT_ACTION_DOWN : AKEY_EVENT_ACTION_UP,
+                         node.data.click.keyNode.androidKey);
+        }
+    } break;
+
+    case KeyMap::KMT_CLICK_TWICE: {
+        const QPointF pos = node.data.clickTwice.keyNode.pos;
+        if (isPress) {
+            int id = attachTouchID(touchKey);
+            if (id >= 0) {
+                sendTouchDownEvent(id, pos);
+                sendTouchUpEvent(id, pos);
+                detachTouchID(touchKey);
+            }
+        } else {
+            int id = attachTouchID(touchKey);
+            if (id >= 0) {
+                sendTouchDownEvent(id, pos);
+                sendTouchUpEvent(id, pos);
+                detachTouchID(touchKey);
+            }
+        }
+        if (node.data.clickTwice.keyNode.androidKey != AKEYCODE_UNKNOWN) {
+            sendKeyEvent(isPress ? AKEY_EVENT_ACTION_DOWN : AKEY_EVENT_ACTION_UP,
+                         node.data.clickTwice.keyNode.androidKey);
+        }
+    } break;
+
+    case KeyMap::KMT_CLICK_MULTI: {
+        if (!isPress) break;
+        const KeyMap::DelayClickNode *nodes = node.data.clickMulti.keyNode.delayClickNodes;
+        const int count = node.data.clickMulti.keyNode.delayClickNodesCount;
+        int delay = 0;
+        for (int i = 0; i < count; ++i) {
+            delay += nodes[i].delay;
+            const QPointF clickPos = nodes[i].pos;
+            QTimer::singleShot(delay, this, [this, touchKey, clickPos]() {
+                int id = attachTouchID(touchKey);
+                if (id >= 0) sendTouchDownEvent(id, clickPos);
+            });
+            delay += 20;
+            QTimer::singleShot(delay, this, [this, touchKey, clickPos]() {
+                int id = getTouchID(touchKey);
+                if (id >= 0) {
+                    sendTouchUpEvent(id, clickPos);
+                    detachTouchID(touchKey);
+                }
+            });
+        }
+    } break;
+
+    case KeyMap::KMT_DRAG: {
+        if (!isPress) break;
+        QKeyEvent synthKey(QEvent::KeyPress, touchKey, Qt::NoModifier);
+        processKeyDrag(node.data.drag.keyNode.pos, node.data.drag.keyNode.extendPos,
+                       node.data.drag.startDelay, node.data.drag.dragSpeed, &synthKey);
+    } break;
+
+    case KeyMap::KMT_ANDROID_KEY: {
+        if (node.data.androidKey.keyNode.androidKey != AKEYCODE_UNKNOWN) {
+            sendKeyEvent(isPress ? AKEY_EVENT_ACTION_DOWN : AKEY_EVENT_ACTION_UP,
+                         node.data.androidKey.keyNode.androidKey);
+        }
+    } break;
+
+    default:
+        break;
+    }
+}
+
+void InputConvertGame::dispatchWheelTrigger(const KeyMap::KeyMapNode &node, int touchKey)
+{
+    if (node.type == KeyMap::KMT_CLICK) {
+        const QPointF pos = node.data.click.keyNode.pos;
+        const AndroidKeycode akey = node.data.click.keyNode.androidKey;
+        int id = getTouchID(touchKey);
+        if (id < 0) id = attachTouchID(touchKey);
+        if (id >= 0) {
+            sendTouchDownEvent(id, pos);
+            QTimer::singleShot(30, this, [this, touchKey, pos]() {
+                int relId = getTouchID(touchKey);
+                if (relId >= 0) {
+                    sendTouchUpEvent(relId, pos);
+                    detachTouchID(touchKey);
+                }
+            });
+        }
+        if (akey != AKEYCODE_UNKNOWN) {
+            sendKeyEvent(AKEY_EVENT_ACTION_DOWN, akey);
+            QTimer::singleShot(30, this, [this, akey]() {
+                sendKeyEvent(AKEY_EVENT_ACTION_UP, akey);
+            });
+        }
+        if (node.data.click.switchMap) {
+            m_needBackMouseMove = !m_needBackMouseMove;
+            resetMouseMoveSmoothing();
+            if (m_needBackMouseMove) {
+                stopMouseMoveTimer();
+                mouseMoveStopTouch();
+            }
+            hideMouseCursor(!m_needBackMouseMove);
+            emit grabCursor(!m_needBackMouseMove);
+        }
+        return;
+    }
+    if (node.type == KeyMap::KMT_CLICK_TWICE) {
+        const QPointF pos = node.data.clickTwice.keyNode.pos;
+        dispatchButtonAction(node, touchKey, true);
+        QTimer::singleShot(45, this, [this, touchKey, pos]() {
+            int id = attachTouchID(touchKey);
+            if (id >= 0) {
+                sendTouchDownEvent(id, pos);
+                sendTouchUpEvent(id, pos);
+                detachTouchID(touchKey);
+            }
+        });
+        return;
+    }
+    if (node.type == KeyMap::KMT_ANDROID_KEY) {
+        const AndroidKeycode akey = node.data.androidKey.keyNode.androidKey;
+        if (akey != AKEYCODE_UNKNOWN) {
+            sendKeyEvent(AKEY_EVENT_ACTION_DOWN, akey);
+            QTimer::singleShot(30, this, [this, akey]() {
+                sendKeyEvent(AKEY_EVENT_ACTION_UP, akey);
+            });
+        }
+        return;
+    }
+    dispatchButtonAction(node, touchKey, true);
+}
 
 bool InputConvertGame::processMouseClick(const QMouseEvent *from)
 {
@@ -632,22 +874,13 @@ bool InputConvertGame::processMouseClick(const QMouseEvent *from)
         return false;
     }
 
+    const int touchKey = TOUCH_NS_MOUSE | static_cast<int>(from->button());
     if (QEvent::MouseButtonPress == from->type() || QEvent::MouseButtonDblClick == from->type()) {
-        int id = getTouchID(from->button());
-        if (id < 0) {
-            id = attachTouchID(from->button());
-        }
-        if (id >= 0) {
-            sendTouchDownEvent(id, node.data.click.keyNode.pos);
-        }
+        dispatchButtonAction(node, touchKey, true);
         return true;
     }
     if (QEvent::MouseButtonRelease == from->type()) {
-        int id = getTouchID(from->button());
-        if (id >= 0) {
-            sendTouchUpEvent(id, node.data.click.keyNode.pos);
-            detachTouchID(from->button());
-        }
+        dispatchButtonAction(node, touchKey, false);
         return true;
     }
     return false;
@@ -800,9 +1033,9 @@ void InputConvertGame::resetMouseMoveSmoothing()
 void InputConvertGame::mouseMoveStartTouchAt(const QPointF &startPos)
 {
     if (!m_ctrlMouseMove.touching) {
-        int id = getTouchID(Qt::ExtraButton24);
+        int id = getTouchID(TOUCH_KEY_CAMERA);
         if (id < 0) {
-            id = attachTouchID(Qt::ExtraButton24);
+            id = attachTouchID(TOUCH_KEY_CAMERA);
         }
         if (id >= 0) {
             sendTouchDownEvent(id, startPos);
@@ -824,11 +1057,11 @@ void InputConvertGame::mouseMoveStartTouch(const QMouseEvent *from)
 void InputConvertGame::mouseMoveStopTouch()
 {
     if (m_ctrlMouseMove.touching) {
-        int id = getTouchID(Qt::ExtraButton24);
+        int id = getTouchID(TOUCH_KEY_CAMERA);
         if (id >= 0) {
             sendTouchUpEvent(id, m_ctrlMouseMove.lastConverPos);
         }
-        detachTouchID(Qt::ExtraButton24);
+        detachTouchID(TOUCH_KEY_CAMERA);
         m_ctrlMouseMove.touching = false;
     }
 }
@@ -885,7 +1118,7 @@ void InputConvertGame::stepMouseMoveSmoothing(double immediateFraction)
     }
 
     mouseMoveStartTouch(nullptr);
-    int id = getTouchID(Qt::ExtraButton24);
+    int id = getTouchID(TOUCH_KEY_CAMERA);
     if (id < 0) {
         return;
     }

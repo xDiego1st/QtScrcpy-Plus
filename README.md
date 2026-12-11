@@ -22,7 +22,7 @@
 
 ## Mengapa QtScrcpy Plus?
 
-| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.0.0 (All-in-One Native)** |
+| Sebelumnya (3 Aplikasi Terpisah) | **QtScrcpy Plus v1.1.0 (All-in-One Native)** |
 | :--- | :--- |
 | QtScrcpy standar + `nrtui` Python TUI terpisah + skrip `sync_overlay.py` terpisah | **Satu aplikasi native C++/Qt6** — semua fitur berjalan langsung di dalam `QtScrcpy Plus` |
 | No-Recoil lewat OS cursor injection butuh izin macOS Accessibility & sering bentrok tepi layar | **Direct 0-Latency Touch-Delta Engine** langsung ke jari kamera `InputConvertGame` (0ms, tanpa izin Accessibility!) |
@@ -72,10 +72,15 @@ flowchart LR
 - **Apple Silicon Hardware Acceleration (`VideoToolbox + Metal`)**: Dekode H.264 langsung di GPU dengan beban CPU mendekati 0% dan latensi ultra-rendah.
 - **Preset 1-Klik `⚡ Mode HP` (Realtime 0-Latency)**: Menyetel `1280 Touch-Grid • 100 Kbps • 30 FPS • Show FPS OFF` untuk pemain yang bermain sambil melihat layar HP asli (bandwidth USB super ringan, respon sentuhan instan).
 - **Preset `HD 1080p`**: Menyetel `1080p • 4 Mbps • 60 FPS` untuk mirroring tajam di layar monitor/MacBook.
+- **Universal All-Keys, All-Mouse & Scroll Wheel Engine (`v1.1.0`)**:
+  - Mendukung **seluruh tombol keyboard** (`A–Z`, `0–9`, `F1–F24`, seluruh simbol, navigasi, numpad, serta ergonomika otomatis tombol fisik `Control` macOS & `Return`/`Numpad Enter`).
+  - Mendukung **seluruh tombol mouse (`LMB`, `RMB`, `MMB`, `MB4`–`MB24`)** untuk semua jenis aksi (`Tap`, `Double Tap`, `Multi-Tap`, `Swipe/Drag`, `Toggle Cursor`).
+  - Mendukung **Scroll Wheel (`WheelUp`, `WheelDown`, `WheelLeft`, `WheelRight`)** dengan anti-spam debounce 45ms dan namespace multi-touch ID bebas tabrakan.
+  - **Manajer Tombol Keymap Universal di Desktop** (tab *Emulator Pro*): tambah, edit, rebind, atau hapus tombol apa pun langsung dari Desktop dengan tombol **🎯 Rekam Tombol (Press Any Key / Mouse / Scroll)**.
 - **Perbaikan C++ Native `InputConvertGame`**:
   - **WASD 0-Drift Straight Lock**: Melepas tombol A/D saat masih menahan W/S tidak lagi membuat karakter berjalan serong.
   - **Kamera 360° Smooth & Auto Re-Anchor**: Sapuan kamera bebas tanpa mentok di tepi layar dengan re-anchor cepat 8ms di koridor kanan layar yang aman.
-  - **Raw Relative Mouse Lock (`CocoaMouseTap`)** + pelindung `Cmd+WASD` agar shortcut macOS tidak memicu Hide/Minimize saat bermain.
+  - **Raw Relative Mouse Lock (`CocoaMouseTap`)** + pelindung penuh `Cmd+Key` di seluruh tombol gameplay agar shortcut macOS tidak memicu Hide/Minimize saat bermain.
 - **6 Tema Studio**: Termasuk tema default signature **`QtScrcpy Plus (Cyber Cyan)`**, *Midnight Neon*, *Obsidian Emerald*, *Crimson Carbon*, *Nord Frost*, dan *macOS Light*.
 
 ### 2. Built-in NRTUI v2 — No-Recoil Studio (Native C++/Qt6)
@@ -84,7 +89,7 @@ Seluruh kemampuan `nrtui` kini tertanam langsung di tab **`⚡ No-Recoil Studio`
 - **100% Kompatibel dengan `~/.config/nrtui/settings.json`**: Membaca, memigrasi (v1 → v2), dan menyimpan seluruh preset senjata Anda secara atomik (*Search*, *Category Filter*, *Favorites `★`*, *New*, *Duplicate*, *Delete*, *Import/Export JSON*).
 - **Auto-Link Keymap ↔ Recoil Preset**: Kaitkan profil keymap (mis. `gameforpeace.json`) dengan preset senjata favorit sehingga otomatis aktif bersamaan.
 - **Multi-Stage Spray Curve Editor**: Tabel multi-stage (`Duration ms`, `Offset X`, `Offset Y`, `Delay ms`) + 4 template instan (*Linear Pull*, *Vertical Ramp (AR)*, *Heavy AK 7-Shape*, *Sustained LMG*).
-- **Precision Controls**: `Trigger Modes` (`ADS + Fire`, `LMB`, `RMB`, `MB4`, `MB5`, `Always`), `Scope Multipliers` (`1x`–`6x`), `Global Sens` (`0.1×`–`5.0×`), `Micro-Step Smoothing (1x–8x)`, `Start Delay`, `Max Burst Cap`, dan `Humanize Jitter (X, Y, Timing %)`.
+- **Precision Controls & Universal Key/Mouse Recorder (`v1.1.0`)**: `Trigger Modes` lengkap (`ADS + Fire`, `LMB`, `RMB`, `MMB`, `MB4`, `MB5`, **`Custom Key / Mouse Button`**, **`ADS + Custom Key/Mouse`**, `Always`), **Per-Preset Direct Weapon Hotkey**, dan **1-Click Press-Any-Key/Mouse Recorder** untuk semua Global Hotkeys (mendukung 100+ keycode keyboard + `MB1–MB27`), plus `Scope Multipliers` (`1x`–`6x`), `Global Sens` (`0.1×`–`5.0×`), `Micro-Step Smoothing (1x–8x)`, `Start Delay`, `Max Burst Cap`, dan `Humanize Jitter (X, Y, Timing %)`.
 - **2D Spray Trajectory Visualizer & Interactive Test Pad**: Kanvas vektor real-time yang membandingkan pola prediksi multi-stage vs jejak burst aktif lengkap dengan tombol **Hold to Simulate Fire**.
 - **In-Game Tactical Mini-HUD**: Pill status semi-transparan non-interaktif di sudut jendela mirror **dan tersinkronisasi langsung ke layar HP** (`⚡ ARMED • M416 • 3x • 320px/s`).
 
@@ -112,10 +117,14 @@ Seluruh kemampuan `nrtui` kini tertanam langsung di tab **`⚡ No-Recoil Studio`
       end
       App->>Phone: adb forward tcp:27199 & Live 2-Way Sync
   ```
-- **Desain Profesional Baru (`com.qtscrcpy.plus.companion` v1.0.0)**:
+- **Desain Profesional Baru (`com.qtscrcpy.plus.companion` v1.1.0)**:
   - Identitas visual **QtScrcpy Plus • by xDiego1st** (Cyber Cyan & Neon Emerald, Adaptive Launcher Icon, switch bahasa instan **ID / EN**).
   - **System Health Strip**: Indikator langsung *Overlay Permission*, *Notifications*, *TCP :27199*, dan *Recoil Engine Link*.
-  - **Live Touch Keymap Editor di Layar HP**: Geser tombol langsung di atas HUD game dengan **Snap-to-Grid**, **Alignment Guides**, **↶ Undo** (hingga 20 langkah), *Fine Nudge* 4-arah, **+ Tambah Tombol**, dan 4 tema visual badge (*Neon Ring*, *Glass Pill*, *Minimal*, *Emerald*).
+  - **Live Touch Keymap Editor Universal di Layar HP (`v1.1.0`)**:
+    - **Katalog Penuh Semua Tombol Berkategori** (`Mouse & Wheel`, `Huruf A–Z`, `Angka 0–9`, `F1–F12`, `Mod & Nav`, `Simbol`) — tidak lagi terbatas 24 tombol!
+    - **4 Mode Aksi**: `Tap`, `2× Tap`, `Swipe/Drag`, dan `Toggle Kursor`.
+    - **⇄ Ganti Key Instan** pada tombol yang sudah ada & **🎯 Tangkap Tombol PC/Mac** (tekan tombol keyboard/mouse/scroll apa saja di Desktop untuk langsung mengirim kodenya ke HUD HP via TCP `27199`).
+    - Dilengkapi **Snap-to-Grid**, **Alignment Guides**, **↶ Undo** (20 langkah), *Fine Nudge* 4-arah, dan 4 tema visual badge (*Neon Ring*, *Glass Pill*, *Minimal*, *Emerald*).
   - **Kursor Mouse USB Otomatis Sembunyi**: Tampil mulus di layar HP saat navigasi menu/lobby dan langsung menghilang begitu masuk mode FPS `~`.
   - **Pembersih Otomatis Versi Lama**: Mendeteksi paket legacy `com.qtscrcpy.keymapoverlay` dan menyediakan tombol hapus 1-klik.
 
@@ -128,13 +137,13 @@ Unduh paket rilis terbaru dari halaman **[GitHub Releases](https://github.com/xD
 
 | File Rilis | Platform | Keterangan |
 | :--- | :--- | :--- |
-| **`QtScrcpy-Plus-v1.0.0-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK & Qt6) |
-| **`QtScrcpy-Plus-v1.0.0-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
-| **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android (juga diunduh otomatis oleh app Desktop) |
+| **`QtScrcpy-Plus-v1.1.0-macOS-arm64.dmg`** | macOS Apple Silicon (M1/M2/M3/M4) | Installer DMG siap pakai (sudah berisi bundled Companion APK v1.1.0 & Qt6) |
+| **`QtScrcpy-Plus-v1.1.0-macOS-arm64.zip`** | macOS Apple Silicon | Arsip portable `QtScrcpyPlus.app` |
+| **`QtScrcpy-Plus-Companion.apk`** | Android 8.0 – 16+ | Aplikasi Companion Android v1.1.0 (juga diunduh otomatis oleh app Desktop) |
 | **`SHA256SUMS.txt`** | Semua Platform | Checksum verifikasi integritas file |
 
 ### 2. Instalasi di macOS
-1. Buka `QtScrcpy-Plus-v1.0.0-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
+1. Buka `QtScrcpy-Plus-v1.1.0-macOS-arm64.dmg` lalu seret **`QtScrcpyPlus.app`** ke folder **`Applications`**.
 2. Karena aplikasi ditandatangani dengan *ad-hoc signature* (open-source tanpa sertifikat berbayar Apple Developer), jalankan sekali perintah berikut di Terminal jika macOS Gatekeeper memunculkan peringatan:
    ```bash
    xattr -cr "/Applications/QtScrcpyPlus.app"
@@ -181,7 +190,7 @@ git clone https://github.com/xDiego1st/QtScrcpy-Plus.git
 cd QtScrcpy-Plus
 bash scripts/build_all_release.sh
 ```
-Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.0.0/`.
+Seluruh hasil build siap distribusi akan tersimpan rapi di `dist/v1.1.0/`.
 
 ### Build Aplikasi Android Companion Saja
 ```bash

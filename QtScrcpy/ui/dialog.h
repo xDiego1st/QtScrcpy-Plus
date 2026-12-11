@@ -30,6 +30,8 @@ class QSpinBox;
 class QDoubleSpinBox;
 class QLabel;
 class QProgressBar;
+class QTableWidget;
+namespace UniversalInput { class KeyCaptureButton; }
 namespace Recoil { class RecoilStudioWidget; }
 namespace Companion { class CompanionInstaller; class OverlaySyncBridge; }
 class Dialog : public QWidget
@@ -134,9 +136,15 @@ private:
     void setupRecoilAndCompanionIntegration();
     void showAboutAndUpdateDialog();
     void updateConnectionDoctorBadges();
+    void refreshKeymapNodesTable();
+    void addOrUpdateKeymapNode(bool updateSelected);
+    void deleteSelectedKeymapNode();
+    void startRemoteKeyCaptureForPhone();
+    void stopRemoteKeyCaptureForPhone();
 
 protected:
     void closeEvent(QCloseEvent *event);
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     Ui::Widget *ui;
@@ -204,6 +212,16 @@ private:
     QPushButton *m_removeLegacyOverlayBtn = nullptr;
     bool m_companionInstalled = false;
     QString m_companionVerText;
+
+    // Universal Keymap Button Manager & Remote Live Capture
+    QTableWidget *m_keymapNodesTable = nullptr;
+    QLineEdit *m_kmNodeCommentEdit = nullptr;
+    QComboBox *m_kmNodeTypeBox = nullptr;
+    UniversalInput::KeyCaptureButton *m_kmNodeKeyBtn = nullptr;
+    QDoubleSpinBox *m_kmNodeXSpin = nullptr;
+    QDoubleSpinBox *m_kmNodeYSpin = nullptr;
+    bool m_remoteCaptureActive = false;
+    QTimer m_remoteCaptureTimeout;
 };
 
 #endif // DIALOG_H

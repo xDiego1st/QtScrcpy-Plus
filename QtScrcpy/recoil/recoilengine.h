@@ -3,8 +3,10 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QMap>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QSize>
 #include <QTimer>
 #include <functional>
@@ -46,11 +48,13 @@ public:
 
     const RecoilHotkeys &hotkeys() const { return m_hotkeys; }
     void setHotkeys(const RecoilHotkeys &hk);
+    void setPresetHotkeys(const QMap<QString, QString> &presetToHotkey);
 
     // Input state hooks from VideoForm / Test Pad
     void setVirtualFire(bool firing);
     void notifyMouseButton(Qt::MouseButton button, bool pressed);
     bool handleKeyPress(int qtKey, Qt::KeyboardModifiers mods);
+    void handleKeyRelease(int qtKey);
 
     void resetTelemetry();
     RecoilTelemetry snapshot() const;
@@ -82,6 +86,7 @@ private:
 
     RecoilPreset m_preset;
     RecoilHotkeys m_hotkeys;
+    QMap<QString, QString> m_presetHotkeys;
 
     bool m_armed = false;
     bool m_dryRun = false;
@@ -90,11 +95,9 @@ private:
     QString m_scope = QStringLiteral("1x");
     bool m_virtualFire = false;
 
-    // Input button state tracked from VideoForm events
-    bool m_vfLmb = false;
-    bool m_vfRmb = false;
-    bool m_vfMb4 = false;
-    bool m_vfMb5 = false;
+    // Input button & key state tracked from VideoForm events (universal all buttons/keys)
+    QSet<int> m_vfMouseButtons;
+    QSet<int> m_vfPressedKeys;
 
     // Live burst & sub-pixel accumulator state
     bool m_firing = false;

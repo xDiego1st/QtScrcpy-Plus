@@ -171,7 +171,7 @@ public final class MainActivity extends Activity {
         titleBox.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Companion HUD • by xDiego1st • v1.0.0");
+        sub.setText("Companion HUD • by xDiego1st • v1.1.0");
         sub.setTextSize(11.5f);
         sub.setTextColor(COL_CYAN);
         sub.setTypeface(Typeface.DEFAULT_BOLD);

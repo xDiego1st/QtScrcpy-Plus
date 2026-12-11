@@ -35,8 +35,18 @@ public:
         AT_INVALID = -1,
         AT_KEY = 0,
         AT_MOUSE = 1,
+        AT_WHEEL = 2,
     };
     Q_ENUM(ActionType)
+
+    enum WheelDir
+    {
+        WHEEL_UP = 1,
+        WHEEL_DOWN = 2,
+        WHEEL_LEFT = 3,
+        WHEEL_RIGHT = 4,
+    };
+    Q_ENUM(WheelDir)
 
     struct DelayClickNode
     {
@@ -121,7 +131,9 @@ public:
     const KeyMap::KeyMapNode &getKeyMapNode(int key);
     const KeyMap::KeyMapNode &getKeyMapNodeKey(int key);
     const KeyMap::KeyMapNode &getKeyMapNodeMouse(int key);
+    const KeyMap::KeyMapNode &getKeyMapNodeWheel(int wheelDir);
     bool isSwitchOnKeyboard();
+    bool isSwitchOnWheel();
     int getSwitchKey();
 
     bool isValidMouseMoveMap();
@@ -176,9 +188,10 @@ private:
     QMetaEnum m_metaEnumKey = QMetaEnum::fromType<Qt::Key>();
     QMetaEnum m_metaEnumMouseButtons = QMetaEnum::fromType<Qt::MouseButtons>();
     QMetaEnum m_metaEnumKeyMapType = QMetaEnum::fromType<KeyMap::KeyMapType>();
-    // reverse map of key/mouse event
+    // reverse map of key/mouse/wheel event
     QMultiHash<int, KeyMapNode *> m_rmapKey;
     QMultiHash<int, KeyMapNode *> m_rmapMouse;
+    QMultiHash<int, KeyMapNode *> m_rmapWheel;
 };
 
 #endif // KEYMAP_H

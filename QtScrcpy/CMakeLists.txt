@@ -203,6 +203,8 @@ source_group(groupcontroller FILES ${QC_GROUP_CONTROLLER})
 
 # recoil (Native NRTUI v2 No-Recoil Studio)
 set(QC_RECOIL_SOURCES
+    recoil/universalkey.h
+    recoil/universalkey.cpp
     recoil/recoilmodels.h
     recoil/recoilconfig.h
     recoil/recoilconfig.cpp

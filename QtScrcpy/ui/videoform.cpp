@@ -1052,7 +1052,7 @@ void VideoForm::wheelEvent(QWheelEvent *event)
         return;
     }
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-    if (vw->geometry().contains(event->position().toPoint())) {
+    if (m_cursorGrabbed || vw->geometry().contains(event->position().toPoint())) {
         if (!device) {
             return;
         }
@@ -1060,7 +1060,7 @@ void VideoForm::wheelEvent(QWheelEvent *event)
         QWheelEvent wheelEvent(
             pos, event->globalPosition(), event->pixelDelta(), event->angleDelta(), event->buttons(), event->modifiers(), event->phase(), event->inverted());
 #else
-    if (vw->geometry().contains(event->pos())) {
+    if (m_cursorGrabbed || vw->geometry().contains(event->pos())) {
         if (!device) {
             return;
         }
@@ -1097,6 +1097,9 @@ void VideoForm::keyPressEvent(QKeyEvent *event)
 
 void VideoForm::keyReleaseEvent(QKeyEvent *event)
 {
+    if (!event->isAutoRepeat()) {
+        Recoil::RecoilEngine::instance().handleKeyRelease(event->key());
+    }
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (!device) {
         return;

@@ -40,6 +40,7 @@ RecoilStudioWidget::RecoilStudioWidget(QWidget *parent)
     eng.setDryRun(cfg.settings.dryRun);
     eng.setShowMiniHud(cfg.settings.showMiniHud);
     eng.setHotkeys(cfg.settings.hotkeys);
+    syncPresetHotkeysToEngine();
 
     connect(&eng, &RecoilEngine::telemetryUpdated, this, &RecoilStudioWidget::onTelemetryUpdated);
     connect(&eng, &RecoilEngine::hotkeyActionTriggered, this, &RecoilStudioWidget::onHotkeyAction);
@@ -198,6 +199,7 @@ void RecoilStudioWidget::buildUi()
         m_store.savePreset(p);
         m_store.config().settings.activePreset = p.name;
         m_store.save();
+        syncPresetHotkeysToEngine();
         refreshPresetList(p.name);
         emit statusLogRequested(QStringLiteral("[No-Recoil] Preset '%1' disimpan ke settings.json.").arg(p.name));
     });
@@ -238,6 +240,7 @@ void RecoilStudioWidget::buildUi()
             return;
         }
         if (m_store.deletePreset(m_currentPresetName)) {
+            syncPresetHotkeysToEngine();
             refreshPresetList(QStringLiteral("default"));
         }
     });
@@ -315,9 +318,28 @@ void RecoilStudioWidget::buildUi()
     m_triggerModeBox->addItem(QStringLiteral("ADS + Fire (RMB + LMB)"), QStringLiteral("lmb_ads"));
     m_triggerModeBox->addItem(QStringLiteral("Left Click Only (LMB)"), QStringLiteral("lmb"));
     m_triggerModeBox->addItem(QStringLiteral("Right Click Only (RMB)"), QStringLiteral("rmb"));
+    m_triggerModeBox->addItem(QStringLiteral("Middle Click (MMB)"), QStringLiteral("mmb"));
     m_triggerModeBox->addItem(QStringLiteral("Side Button 4 (MB4)"), QStringLiteral("mb4"));
     m_triggerModeBox->addItem(QStringLiteral("Side Button 5 (MB5)"), QStringLiteral("mb5"));
+    m_triggerModeBox->addItem(QStringLiteral("Custom Key / Mouse Button"), QStringLiteral("custom"));
+    m_triggerModeBox->addItem(QStringLiteral("ADS (RMB) + Custom Key/Mouse"), QStringLiteral("ads_custom"));
     m_triggerModeBox->addItem(QStringLiteral("Always Active (Test)"), QStringLiteral("always"));
+
+    m_customTriggerBtn = new UniversalInput::KeyCaptureButton(UniversalInput::KeyCaptureButton::HotkeyTokenMode, false, tuneBox);
+    m_customTriggerBtn->setValue(QStringLiteral("MB4"));
+    m_customTriggerBtn->setMinimumWidth(88);
+    m_customTriggerBtn->setVisible(false);
+    connect(m_customTriggerBtn, &UniversalInput::KeyCaptureButton::valueChanged, this, &RecoilStudioWidget::onParamEdited);
+
+    m_presetHotkeyBtn = new UniversalInput::KeyCaptureButton(UniversalInput::KeyCaptureButton::HotkeyTokenMode, false, tuneBox);
+    m_presetHotkeyBtn->setValue(QStringLiteral("NONE"));
+    m_presetHotkeyBtn->setMinimumWidth(84);
+    connect(m_presetHotkeyBtn, &UniversalInput::KeyCaptureButton::valueChanged, this, [this]() {
+        onParamEdited();
+        RecoilPreset p = readPresetFromEditor();
+        m_store.savePreset(p);
+        syncPresetHotkeysToEngine();
+    });
 
     auto makeDbl = [tuneBox](double lo, double hi, double step, int dec) {
         auto *sp = new QDoubleSpinBox(tuneBox);
@@ -342,7 +364,11 @@ void RecoilStudioWidget::buildUi()
     m_jitterDelaySpin = makeDbl(0.0, 50.0, 1.0, 1);
 
     tuneGrid->addWidget(new QLabel(QStringLiteral("Trigger Mode:"), tuneBox), 1, 0);
-    tuneGrid->addWidget(m_triggerModeBox, 1, 1, 1, 2);
+    auto *trigRow = new QHBoxLayout();
+    trigRow->setSpacing(6);
+    trigRow->addWidget(m_triggerModeBox, 1);
+    trigRow->addWidget(m_customTriggerBtn);
+    tuneGrid->addLayout(trigRow, 1, 1, 1, 2);
     tuneGrid->addWidget(m_hzBadgeLbl, 1, 3);
 
     tuneGrid->addWidget(new QLabel(QStringLiteral("Vertical Pull (Y):"), tuneBox), 2, 0);
@@ -368,12 +394,22 @@ void RecoilStudioWidget::buildUi()
     tuneGrid->addWidget(new QLabel(QStringLiteral("Jitter Timing %:"), tuneBox), 5, 2);
     tuneGrid->addWidget(m_jitterDelaySpin, 5, 3);
 
+    tuneGrid->addWidget(new QLabel(QStringLiteral("Preset Switch Hotkey:"), tuneBox), 6, 0);
+    tuneGrid->addWidget(m_presetHotkeyBtn, 6, 1);
+    auto *presetHkHint = new QLabel(QStringLiteral("Klik lalu tekan tombol keyboard / mouse apa saja untuk lompat langsung ke senjata ini."), tuneBox);
+    presetHkHint->setProperty("role", "hint");
+    presetHkHint->setWordWrap(true);
+    tuneGrid->addWidget(presetHkHint, 6, 2, 1, 2);
+
     for (QDoubleSpinBox *sp : {m_offsetYSpin, m_offsetXSpin, m_delayMsSpin, m_startDelaySpin,
                                m_maxBurstSpin, m_jitterXSpin, m_jitterYSpin, m_jitterDelaySpin}) {
         connect(sp, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &RecoilStudioWidget::onParamEdited);
     }
     connect(m_smoothingSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &RecoilStudioWidget::onParamEdited);
-    connect(m_triggerModeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &RecoilStudioWidget::onParamEdited);
+    connect(m_triggerModeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
+        updateCustomTriggerVisibility();
+        onParamEdited();
+    });
     connect(m_presetCategoryBox, &QComboBox::currentTextChanged, this, &RecoilStudioWidget::onParamEdited);
     connect(m_presetDescEdit, &QLineEdit::editingFinished, this, &RecoilStudioWidget::onParamEdited);
 
@@ -434,47 +470,50 @@ void RecoilStudioWidget::buildUi()
     stLayout->addWidget(m_stageTable);
     centerLayout->addWidget(m_stagesGroup);
 
-    // Hotkey Bindings
-    auto *hkBox = new QGroupBox(QStringLiteral("Global & In-Game Hotkeys"), centerHost);
+    // Hotkey Bindings (Universal All-Keys & Mouse Button Recorder)
+    auto *hkBox = new QGroupBox(QStringLiteral("Global & In-Game Hotkeys (Klik Tombol → Tekan Keyboard / Mouse Apa Saja)"), centerHost);
     auto *hkGrid = new QGridLayout(hkBox);
     hkGrid->setSpacing(6);
 
-    m_hotkeysEnabledCheck = new QCheckBox(QStringLiteral("Aktifkan Global Hotkeys"), hkBox);
+    m_hotkeysEnabledCheck = new QCheckBox(QStringLiteral("Aktifkan Global Hotkeys (Mendukung Semua Tombol Keyboard & Mouse MB1–MB27)"), hkBox);
     m_hotkeysEnabledCheck->setChecked(m_store.config().settings.hotkeys.enabled);
     connect(m_hotkeysEnabledCheck, &QCheckBox::toggled, this, &RecoilStudioWidget::syncHotkeysToEngine);
     hkGrid->addWidget(m_hotkeysEnabledCheck, 0, 0, 1, 4);
 
-    auto makeHkBox = [&](const QString &curVal) {
-        auto *cb = new QComboBox(hkBox);
-        cb->addItems(hotkeyChoices());
-        const int idx = cb->findText(curVal, Qt::MatchFixedString);
-        cb->setCurrentIndex(idx >= 0 ? idx : 0);
-        connect(cb, &QComboBox::currentTextChanged, this, &RecoilStudioWidget::syncHotkeysToEngine);
-        return cb;
+    auto makeHkBtn = [&](const QString &curVal) {
+        auto *btn = new UniversalInput::KeyCaptureButton(UniversalInput::KeyCaptureButton::HotkeyTokenMode, false, hkBox);
+        btn->setValue(curVal);
+        connect(btn, &UniversalInput::KeyCaptureButton::valueChanged, this, &RecoilStudioWidget::syncHotkeysToEngine);
+        return btn;
     };
 
     const auto &hk = m_store.config().settings.hotkeys;
-    m_hkArmBox = makeHkBox(hk.toggleArm);
-    m_hkScopeBox = makeHkBox(hk.cycleScope);
-    m_hkPrevBox = makeHkBox(hk.prevPreset);
-    m_hkNextBox = makeHkBox(hk.nextPreset);
-    m_hkDecBox = makeHkBox(hk.downDec);
-    m_hkIncBox = makeHkBox(hk.downInc);
+    m_hkArmBtn = makeHkBtn(hk.toggleArm);
+    m_hkScopeBtn = makeHkBtn(hk.cycleScope);
+    m_hkPrevBtn = makeHkBtn(hk.prevPreset);
+    m_hkNextBtn = makeHkBtn(hk.nextPreset);
+    m_hkDecBtn = makeHkBtn(hk.downDec);
+    m_hkIncBtn = makeHkBtn(hk.downInc);
 
     hkGrid->addWidget(new QLabel(QStringLiteral("Arm/Disarm:"), hkBox), 1, 0);
-    hkGrid->addWidget(m_hkArmBox, 1, 1);
+    hkGrid->addWidget(m_hkArmBtn, 1, 1);
     hkGrid->addWidget(new QLabel(QStringLiteral("Cycle Scope:"), hkBox), 1, 2);
-    hkGrid->addWidget(m_hkScopeBox, 1, 3);
+    hkGrid->addWidget(m_hkScopeBtn, 1, 3);
 
     hkGrid->addWidget(new QLabel(QStringLiteral("Prev Preset:"), hkBox), 2, 0);
-    hkGrid->addWidget(m_hkPrevBox, 2, 1);
+    hkGrid->addWidget(m_hkPrevBtn, 2, 1);
     hkGrid->addWidget(new QLabel(QStringLiteral("Next Preset:"), hkBox), 2, 2);
-    hkGrid->addWidget(m_hkNextBox, 2, 3);
+    hkGrid->addWidget(m_hkNextBtn, 2, 3);
 
     hkGrid->addWidget(new QLabel(QStringLiteral("Pull Y - :"), hkBox), 3, 0);
-    hkGrid->addWidget(m_hkDecBox, 3, 1);
+    hkGrid->addWidget(m_hkDecBtn, 3, 1);
     hkGrid->addWidget(new QLabel(QStringLiteral("Pull Y + :"), hkBox), 3, 2);
-    hkGrid->addWidget(m_hkIncBox, 3, 3);
+    hkGrid->addWidget(m_hkIncBtn, 3, 3);
+
+    auto *hkTip = new QLabel(QStringLiteral("Tip: Klik kotak tombol → tekan tombol keyboard/mouse apa pun (Esc = batal, Backspace = NONE)."), hkBox);
+    hkTip->setProperty("role", "hint");
+    hkTip->setWordWrap(true);
+    hkGrid->addWidget(hkTip, 4, 0, 1, 4);
 
     centerLayout->addWidget(hkBox);
     centerLayout->addStretch();
@@ -577,8 +616,20 @@ void RecoilStudioWidget::loadPresetIntoEditor(const RecoilPreset &p)
     m_favoriteBtn->setChecked(p.favorite);
     m_favoriteBtn->setText(p.favorite ? QStringLiteral("★ Fav") : QStringLiteral("☆ Star"));
 
-    int trigIdx = m_triggerModeBox->findData(p.triggerMode);
-    m_triggerModeBox->setCurrentIndex(trigIdx >= 0 ? trigIdx : 0);
+    if (p.triggerMode.startsWith(QStringLiteral("custom:"))) {
+        const int idx = m_triggerModeBox->findData(QStringLiteral("custom"));
+        m_triggerModeBox->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_customTriggerBtn->setValue(p.triggerMode.mid(7));
+    } else if (p.triggerMode.startsWith(QStringLiteral("ads_custom:"))) {
+        const int idx = m_triggerModeBox->findData(QStringLiteral("ads_custom"));
+        m_triggerModeBox->setCurrentIndex(idx >= 0 ? idx : 0);
+        m_customTriggerBtn->setValue(p.triggerMode.mid(11));
+    } else {
+        const int trigIdx = m_triggerModeBox->findData(p.triggerMode);
+        m_triggerModeBox->setCurrentIndex(trigIdx >= 0 ? trigIdx : 0);
+    }
+    updateCustomTriggerVisibility();
+    m_presetHotkeyBtn->setValue(p.hotkey.isEmpty() ? QStringLiteral("NONE") : p.hotkey);
 
     m_offsetYSpin->setValue(p.offsetY);
     m_offsetXSpin->setValue(p.offsetX);
@@ -619,7 +670,20 @@ RecoilPreset RecoilStudioWidget::readPresetFromEditor() const
     if (p.category.isEmpty()) p.category = QStringLiteral("General");
     p.description = m_presetDescEdit->text().trimmed();
     p.favorite = m_favoriteBtn->isChecked();
-    p.triggerMode = m_triggerModeBox->currentData().toString();
+    const QString rawTrig = m_triggerModeBox->currentData().toString();
+    if (rawTrig == QStringLiteral("custom")) {
+        const QString tok = m_customTriggerBtn ? m_customTriggerBtn->value() : QStringLiteral("MB4");
+        p.triggerMode = QStringLiteral("custom:") + (tok.isEmpty() ? QStringLiteral("MB4") : tok);
+    } else if (rawTrig == QStringLiteral("ads_custom")) {
+        const QString tok = m_customTriggerBtn ? m_customTriggerBtn->value() : QStringLiteral("MB4");
+        p.triggerMode = QStringLiteral("ads_custom:") + (tok.isEmpty() ? QStringLiteral("MB4") : tok);
+    } else {
+        p.triggerMode = rawTrig;
+    }
+    if (m_presetHotkeyBtn) {
+        const QString hk = m_presetHotkeyBtn->value();
+        p.hotkey = (hk.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) ? QString() : hk;
+    }
     p.offsetY = m_offsetYSpin->value();
     p.offsetX = m_offsetXSpin->value();
     p.delayMs = qMax(1.0, m_delayMsSpin->value());
@@ -702,19 +766,39 @@ void RecoilStudioWidget::applyStageTemplate(const QString &templateName)
     onStageTableChanged();
 }
 
+void RecoilStudioWidget::updateCustomTriggerVisibility()
+{
+    if (!m_triggerModeBox || !m_customTriggerBtn) return;
+    const QString mode = m_triggerModeBox->currentData().toString();
+    m_customTriggerBtn->setVisible(mode == QStringLiteral("custom") || mode == QStringLiteral("ads_custom"));
+}
+
+void RecoilStudioWidget::syncPresetHotkeysToEngine()
+{
+    QMap<QString, QString> map;
+    const auto &presets = m_store.config().presets;
+    for (auto it = presets.constBegin(); it != presets.constEnd(); ++it) {
+        if (!it.value().hotkey.isEmpty() && it.value().hotkey.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) != 0) {
+            map.insert(it.key(), it.value().hotkey);
+        }
+    }
+    RecoilEngine::instance().setPresetHotkeys(map);
+}
+
 void RecoilStudioWidget::syncHotkeysToEngine()
 {
     RecoilHotkeys hk;
     hk.enabled = m_hotkeysEnabledCheck->isChecked();
-    hk.toggleArm = m_hkArmBox->currentText();
-    hk.nextPreset = m_hkNextBox->currentText();
-    hk.prevPreset = m_hkPrevBox->currentText();
-    hk.cycleScope = m_hkScopeBox->currentText();
-    hk.downDec = m_hkDecBox->currentText();
-    hk.downInc = m_hkIncBox->currentText();
+    hk.toggleArm = m_hkArmBtn->value();
+    hk.nextPreset = m_hkNextBtn->value();
+    hk.prevPreset = m_hkPrevBtn->value();
+    hk.cycleScope = m_hkScopeBtn->value();
+    hk.downDec = m_hkDecBtn->value();
+    hk.downInc = m_hkIncBtn->value();
     RecoilEngine::instance().setHotkeys(hk);
     m_store.config().settings.hotkeys = hk;
     m_store.save();
+    updateArmAndScopeBadges();
 }
 
 void RecoilStudioWidget::updateArmAndScopeBadges()
@@ -783,6 +867,12 @@ void RecoilStudioWidget::onHotkeyAction(const QString &action, bool shiftHeld)
         m_store.save();
         refreshPredictedCanvas();
         emit statusLogRequested(QStringLiteral("[Hotkey] Scope switched -> %1").arg(eng.activeScope()));
+    } else if (action.startsWith(QStringLiteral("preset:"))) {
+        const QString targetPreset = action.mid(7);
+        if (!targetPreset.isEmpty() && m_store.config().presets.contains(targetPreset)) {
+            refreshPresetList(targetPreset);
+            emit statusLogRequested(QStringLiteral("[Hotkey] Direct Weapon Preset -> '%1'").arg(targetPreset));
+        }
     } else if (action == QStringLiteral("down_dec") || action == QStringLiteral("down_inc")) {
         const double step = shiftHeld ? 0.01 : 0.10;
         const double dir = (action == QStringLiteral("down_inc")) ? 1.0 : -1.0;
