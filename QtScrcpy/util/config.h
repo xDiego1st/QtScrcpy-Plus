@@ -48,6 +48,7 @@ struct UserBootConfig
     QString startApp;
     QString gameScript = "gameforpeace.json";
     bool autoInstallCompanion = false;
+    bool noVideo = false;
 };
 
 class QSettings;

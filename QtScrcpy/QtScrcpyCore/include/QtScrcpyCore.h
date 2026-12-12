@@ -144,6 +144,7 @@ public:
     virtual const QString &getSerial() = 0;
     virtual bool isCameraMode() const { return false; }
     virtual bool isFlexDisplay() const { return false; }
+    virtual bool isNoVideoMode() const { return false; }
 
     virtual void updateScript(QString script) = 0;
     virtual bool isCurrentCustomKeymap() = 0;

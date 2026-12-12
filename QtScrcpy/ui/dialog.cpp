@@ -6,6 +6,7 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
 #include <QFrame>
@@ -31,6 +32,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QScreen>
 #include <QScrollArea>
@@ -50,6 +52,7 @@
 
 #include "config.h"
 #include "dialog.h"
+#include "i18n.h"
 #include "keymapradarwidget.h"
 #include "thememanager.h"
 #include "ui_dialog.h"
@@ -228,19 +231,24 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     m_hideIcon = new QSystemTrayIcon(this);
     m_hideIcon->setIcon(QIcon(":/image/tray/logo.png"));
     m_menu = new QMenu(this);
-    QAction *trayMacroOpen = m_menu->addAction(QStringLiteral("⚡ Buka Mouse Macro"));
+    QAction *trayMacroOpen = m_menu->addAction(QString());
     connect(trayMacroOpen, &QAction::triggered, this, [this]() { openNrtuiStudio(false); });
-    QAction *trayMacroPop = m_menu->addAction(QStringLiteral("⧉ Pop-Out Jendela Mouse Macro"));
+    QAction *trayMacroPop = m_menu->addAction(QString());
     connect(trayMacroPop, &QAction::triggered, this, [this]() { openNrtuiStudio(true); });
-    QAction *trayMacroArm = m_menu->addAction(QStringLiteral("⚡ Arm / Disarm Mouse Macro (F1)"));
+    QAction *trayMacroArm = m_menu->addAction(QString());
     connect(trayMacroArm, &QAction::triggered, this, []() { Recoil::RecoilEngine::instance().toggleArmed(); });
     m_menu->addSeparator();
     m_quit = new QAction(this);
     m_showWindow = new QAction(this);
-    m_showWindow->setText(tr("show"));
-    m_quit->setText(tr("quit"));
     m_menu->addAction(m_showWindow);
     m_menu->addAction(m_quit);
+    bindI18n([this, trayMacroOpen, trayMacroPop, trayMacroArm]() {
+        trayMacroOpen->setText(trPlus(QStringLiteral("⚡ Buka Mouse Macro"), QStringLiteral("⚡ Open Mouse Macro")));
+        trayMacroPop->setText(trPlus(QStringLiteral("⧉ Pop-Out Jendela Mouse Macro"), QStringLiteral("⧉ Pop-Out Mouse Macro Window")));
+        trayMacroArm->setText(trPlus(QStringLiteral("⚡ Aktif / Nonaktif Mouse Macro (F1)"), QStringLiteral("⚡ Arm / Disarm Mouse Macro (F1)")));
+        m_showWindow->setText(trPlus(QStringLiteral("Tampilkan Jendela Utama"), QStringLiteral("Show Main Window")));
+        m_quit->setText(trPlus(QStringLiteral("Keluar"), QStringLiteral("Quit")));
+    });
     m_hideIcon->setContextMenu(m_menu);
     m_hideIcon->show();
     connect(m_showWindow, &QAction::triggered, this, &Dialog::bringToFront);
@@ -256,6 +264,64 @@ Dialog::Dialog(QWidget *parent) : QWidget(parent), ui(new Ui::Widget)
     m_hideIcon->setToolTip(QStringLiteral("QtScrcpy Plus v%1 • by xDiego1st").arg(QCoreApplication::applicationVersion()));
     setupRecoilAndCompanionIntegration();
     setupApplicationMenuBar();
+    connect(&AppI18n::instance(), &AppI18n::languageChanged, this, &Dialog::retranslateUi);
+}
+
+void Dialog::bindI18n(std::function<void()> updater)
+{
+    if (!updater) return;
+    updater();
+    m_i18nUpdaters.push_back(std::move(updater));
+}
+
+void Dialog::retranslateUi()
+{
+    EncoderPresetRegistry::refreshTranslations();
+    if (m_presetDialog && !m_presetDialog->isVisible()) {
+        delete m_presetDialog.data();
+        m_presetDialog = nullptr;
+    }
+
+    for (const auto &fn : m_i18nUpdaters) {
+        fn();
+    }
+
+    setupRichTooltips();
+    updateNoVideoModeUi();
+    updateConnectionDoctorBadges();
+    refreshKeymapNodesTable();
+    refreshMacMouseLinearButton();
+
+    if (m_keymapFileBadge && ui->gameBox) {
+        const QString fileName = ui->gameBox->currentText().trimmed();
+        m_keymapFileBadge->setText(fileName.isEmpty()
+            ? trPlus(QStringLiteral("Keymap aktif: -"), QStringLiteral("Active keymap: -"))
+            : QStringLiteral("Keymap: ") + fileName);
+    }
+    if (m_showTouchesBtn) {
+        m_showTouchesBtn->setText(m_showTouchesOn
+            ? trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): ON (Klik Matikan)"),
+                     QStringLiteral("Phone Show Taps: ON (Click to Turn Off)"))
+            : trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): OFF (Klik Nyalakan)"),
+                     QStringLiteral("Phone Show Taps: OFF (Click to Turn On)")));
+    }
+    if (m_headerRecoilBtn) {
+        const auto snap = Recoil::RecoilEngine::instance().snapshot();
+        m_headerRecoilBtn->setText(QStringLiteral("⚡ Mouse Macro: %1 (%2)").arg(snap.state, snap.scopeName));
+    }
+    if (m_menuArmAction) {
+        const bool armed = Recoil::RecoilEngine::instance().isArmed();
+        m_menuArmAction->setText(armed
+            ? trPlus(QStringLiteral("■ Nonaktifkan Mouse Macro (F1)"), QStringLiteral("■ Disarm Mouse Macro (F1)"))
+            : trPlus(QStringLiteral("⚡ Aktifkan Mouse Macro (F1)"), QStringLiteral("⚡ Arm Mouse Macro (F1)")));
+    }
+    if (m_configLanguageBox) {
+        const QSignalBlocker blocker(m_configLanguageBox);
+        const int idx = m_configLanguageBox->findData(AppI18n::instance().configuredLanguageCode());
+        if (idx >= 0) {
+            m_configLanguageBox->setCurrentIndex(idx);
+        }
+    }
 }
 
 Dialog::~Dialog()
@@ -348,8 +414,8 @@ void Dialog::initUI()
     ui->lockOrientationBox->addItem("270");
     ui->lockOrientationBox->setCurrentIndex(0);
 
-    ui->decodeModeBox->addItem(tr("FFmpeg + OpenGL (Universal Default)"));
-    ui->decodeModeBox->addItem(tr("VideoToolbox + Metal (Apple Silicon Only)"));
+    ui->decodeModeBox->addItem(QString());
+    ui->decodeModeBox->addItem(QString());
     ui->decodeModeBox->setCurrentIndex(0);
 
 #ifndef Q_OS_MACOS
@@ -360,6 +426,58 @@ void Dialog::initUI()
     // Intel Mac：移除 VideoToolbox 选项，用户只看到 FFmpeg
     ui->decodeModeBox->removeItem(1);
 #endif
+
+    bindI18n([this]() {
+        {
+            const QSignalBlocker b(ui->codecModeBox);
+            if (ui->codecModeBox->count() > 0) {
+                ui->codecModeBox->setItemText(0, trPlus(QStringLiteral("Bawaan (Otomatis)"), QStringLiteral("Default (Auto)")));
+            }
+            const auto &presets = EncoderPresetRegistry::all();
+            for (int i = 0; i < presets.size() && (i + 1) < ui->codecModeBox->count(); ++i) {
+                ui->codecModeBox->setItemText(i + 1, presets.at(i).displayName);
+            }
+        }
+        {
+            const QSignalBlocker b(ui->maxSizeBox);
+            if (ui->maxSizeBox->count() > 5) {
+                ui->maxSizeBox->setItemText(5, trPlus(QStringLiteral("Asli"), QStringLiteral("Original")));
+            }
+        }
+        {
+            const QSignalBlocker b(ui->videoSourceBox);
+            if (ui->videoSourceBox->count() > 1) {
+                ui->videoSourceBox->setItemText(0, trPlus(QStringLiteral("Layar Utama"), QStringLiteral("Display")));
+                ui->videoSourceBox->setItemText(1, trPlus(QStringLiteral("Kamera"), QStringLiteral("Camera")));
+            }
+        }
+        {
+            const QSignalBlocker b(ui->cameraFacingBox);
+            if (ui->cameraFacingBox->count() > 1 && ui->cameraFacingBox->itemData(0).toString().isEmpty()) {
+                ui->cameraFacingBox->setItemText(0, trPlus(QStringLiteral("Belakang"), QStringLiteral("Back")));
+                ui->cameraFacingBox->setItemText(1, trPlus(QStringLiteral("Depan"), QStringLiteral("Front")));
+            }
+        }
+        {
+            const QSignalBlocker b(ui->lockOrientationBox);
+            if (ui->lockOrientationBox->count() > 0) {
+                ui->lockOrientationBox->setItemText(0, trPlus(QStringLiteral("Tidak Dikunci"), QStringLiteral("No Lock")));
+            }
+        }
+        {
+            const QSignalBlocker b(ui->decodeModeBox);
+            if (ui->decodeModeBox->count() > 0) {
+                ui->decodeModeBox->setItemText(0, trPlus(
+                    QStringLiteral("FFmpeg + OpenGL (Bawaan Universal)"),
+                    QStringLiteral("FFmpeg + OpenGL (Universal Default)")));
+            }
+            if (ui->decodeModeBox->count() > 1) {
+                ui->decodeModeBox->setItemText(1, trPlus(
+                    QStringLiteral("VideoToolbox + Metal (Khusus Apple Silicon)"),
+                    QStringLiteral("VideoToolbox + Metal (Apple Silicon Only)")));
+            }
+        }
+    });
 
     // 加载IP历史记录
     loadIpHistory();
@@ -411,31 +529,36 @@ void Dialog::initUI()
         ui->horizontalLayout_13->removeWidget(ui->autoUpdatecheckBox);
     }
     ui->useSingleModeCheck->setParent(topStrip);
-    ui->useSingleModeCheck->setText(QStringLiteral("Mode Ringkas"));
     ui->autoUpdatecheckBox->setParent(topStrip);
-    ui->autoUpdatecheckBox->setText(QStringLiteral("Auto-Refresh USB"));
     topStripLay->addWidget(ui->useSingleModeCheck);
     topStripLay->addStretch();
     topStripLay->addWidget(ui->autoUpdatecheckBox);
 
-    auto *logGroupBox = new QGroupBox(QStringLiteral("Log Aktivitas"), ui->leftWidget);
+    auto *logGroupBox = new QGroupBox(ui->leftWidget);
     auto *logLayout = new QVBoxLayout(logGroupBox);
     logLayout->setContentsMargins(10, 14, 10, 10);
     logLayout->setSpacing(6);
     auto *logHeadRow = new QHBoxLayout();
-    auto *logHint = new QLabel(QStringLiteral("Status & event koneksi real-time"), logGroupBox);
+    auto *logHint = new QLabel(logGroupBox);
     logHint->setProperty("role", "hint");
     if (ui->horizontalLayout_2) {
         ui->horizontalLayout_2->removeWidget(ui->clearOut);
     }
     ui->clearOut->setParent(logGroupBox);
-    ui->clearOut->setText(QStringLiteral("Bersihkan"));
     ui->clearOut->setProperty("btnRole", "chip");
     logHeadRow->addWidget(logHint, 1);
     logHeadRow->addWidget(ui->clearOut, 0);
     ui->outEdit->setParent(logGroupBox);
     logLayout->addLayout(logHeadRow);
     logLayout->addWidget(ui->outEdit, 1);
+
+    bindI18n([this, logGroupBox, logHint]() {
+        ui->useSingleModeCheck->setText(trPlus(QStringLiteral("Mode Ringkas"), QStringLiteral("Compact Mode")));
+        ui->autoUpdatecheckBox->setText(trPlus(QStringLiteral("Auto-Refresh USB"), QStringLiteral("USB Auto-Refresh")));
+        logGroupBox->setTitle(trPlus(QStringLiteral("Log Aktivitas"), QStringLiteral("Activity Log")));
+        logHint->setText(trPlus(QStringLiteral("Status & event koneksi waktu nyata"), QStringLiteral("Real-time connection status & events")));
+        ui->clearOut->setText(trPlus(QStringLiteral("Bersihkan"), QStringLiteral("Clear")));
+    });
 
     ui->verticalLayout_5->addWidget(topStrip, 0);
     ui->verticalLayout_5->addWidget(ui->simpleGroupBox, 0);
@@ -444,29 +567,43 @@ void Dialog::initUI()
     ui->verticalLayout_5->addWidget(logGroupBox, 1);
 
     // === RIGHT PANE: Minimal Studio Header Bar + 6 Organized Tabs ===
-    auto *generalPage = new QWidget(configTabs);
-    auto *displayPage = new QWidget(configTabs);
-    auto *keymapPage = new QWidget(configTabs);
-    auto *mobilePage = new QWidget(configTabs);
+    m_generalPage = new QWidget(configTabs);
+    m_displayPage = new QWidget(configTabs);
+    m_keymapPage = new QWidget(configTabs);
+    m_mobilePage = new QWidget(configTabs);
     m_recoilStudio = new Recoil::RecoilStudioWidget(configTabs);
-    auto *advancedPage = new QWidget(configTabs);
+    m_advancedPage = new QWidget(configTabs);
 
-    initGeneralTab(generalPage);
-    initDisplayTab(displayPage);
-    initKeymapTab(keymapPage);
-    initMobileTab(mobilePage);
-    initAdvancedTab(advancedPage);
+    initGeneralTab(m_generalPage);
+    initDisplayTab(m_displayPage);
+    initKeymapTab(m_keymapPage);
+    initMobileTab(m_mobilePage);
+    initAdvancedTab(m_advancedPage);
 
     // Original monolithic configGroupBox container is now empty after reparenting its child controls
     ui->configGroupBox->hide();
 
-    configTabs->addTab(generalPage, QStringLiteral("General"));
-    configTabs->addTab(displayPage, QStringLiteral("Display"));
-    configTabs->addTab(keymapPage, QStringLiteral("Keymap"));
-    configTabs->addTab(mobilePage, QStringLiteral("Mobile"));
-    configTabs->addTab(m_recoilStudio, QStringLiteral("Macro"));
-    configTabs->addTab(advancedPage, QStringLiteral("Advanced"));
+    configTabs->addTab(m_generalPage, QString());
+    configTabs->addTab(m_displayPage, QString());
+    configTabs->addTab(m_keymapPage, QString());
+    configTabs->addTab(m_mobilePage, QString());
+    configTabs->addTab(m_recoilStudio, QString());
+    configTabs->addTab(m_advancedPage, QString());
     configTabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+
+    bindI18n([this]() {
+        if (!m_configTabs) return;
+        auto setPageTitle = [this](QWidget *page, const QString &title) {
+            const int idx = page ? m_configTabs->indexOf(page) : -1;
+            if (idx >= 0) m_configTabs->setTabText(idx, title);
+        };
+        setPageTitle(m_generalPage, trPlus(QStringLiteral("Umum"), QStringLiteral("General")));
+        setPageTitle(m_displayPage, trPlus(QStringLiteral("Tampilan"), QStringLiteral("Display")));
+        setPageTitle(m_keymapPage, QStringLiteral("Keymap"));
+        setPageTitle(m_mobilePage, QStringLiteral("Mobile"));
+        setPageTitle(m_recoilStudio, QStringLiteral("Macro"));
+        setPageTitle(m_advancedPage, trPlus(QStringLiteral("Lanjutan"), QStringLiteral("Advanced")));
+    });
 
     ui->verticalLayout_6->setContentsMargins(0, 0, 0, 0);
     ui->verticalLayout_6->setSpacing(10);
@@ -529,54 +666,65 @@ void Dialog::initUI()
     connect(ui->adbCommandEdt, &QLineEdit::returnPressed, this, &Dialog::on_adbCommandBtn_clicked);
 
     setupRichTooltips();
-    setWindowTitle(QStringLiteral("QtScrcpy Plus v%1 — All-in-One Android Gaming Hub • by xDiego1st")
-                       .arg(QCoreApplication::applicationVersion()));
+    bindI18n([this]() {
+        setWindowTitle(trPlus(
+            QStringLiteral("QtScrcpy Plus v%1 — Pusat Gaming Android All-in-One • by xDiego1st"),
+            QStringLiteral("QtScrcpy Plus v%1 — All-in-One Android Gaming Hub • by xDiego1st"))
+                           .arg(QCoreApplication::applicationVersion()));
+    });
     resize(1360, 830);
 }
 
 void Dialog::initAdvancedDisplayUi()
 {
-    m_advancedDisplayGroup = new QGroupBox(tr("Advanced display"), this);
+    m_advancedDisplayGroup = new QGroupBox(this);
     m_advancedDisplayGroup->setCheckable(true);
     m_advancedDisplayGroup->setChecked(false);
     auto *layout = new QFormLayout(m_advancedDisplayGroup);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
+    auto *modeLbl = new QLabel(m_advancedDisplayGroup);
     m_displayModeBox = new QComboBox(m_advancedDisplayGroup);
-    m_displayModeBox->addItem(tr("Primary display"));
-    m_displayModeBox->addItem(tr("Existing display ID"));
-    m_displayModeBox->addItem(tr("New virtual display"));
-    layout->addRow(tr("Display mode"), m_displayModeBox);
+    m_displayModeBox->addItem(QString());
+    m_displayModeBox->addItem(QString());
+    m_displayModeBox->addItem(QString());
+    layout->addRow(modeLbl, m_displayModeBox);
 
+    auto *dispIdLbl = new QLabel(m_advancedDisplayGroup);
     m_displayIdEdit = new QLineEdit(m_advancedDisplayGroup);
     m_displayIdEdit->setPlaceholderText("1");
-    layout->addRow(tr("Display ID"), m_displayIdEdit);
+    layout->addRow(dispIdLbl, m_displayIdEdit);
 
+    auto *virtSizeLbl = new QLabel(m_advancedDisplayGroup);
     m_newDisplayEdit = new QLineEdit(m_advancedDisplayGroup);
     m_newDisplayEdit->setPlaceholderText("1920x1080/240");
-    layout->addRow(tr("Virtual size / DPI"), m_newDisplayEdit);
+    layout->addRow(virtSizeLbl, m_newDisplayEdit);
 
+    auto *cropLbl = new QLabel(m_advancedDisplayGroup);
     m_cropEdit = new QLineEdit(m_advancedDisplayGroup);
     m_cropEdit->setPlaceholderText("width:height:x:y");
-    layout->addRow(tr("Crop"), m_cropEdit);
+    layout->addRow(cropLbl, m_cropEdit);
 
-    m_flexDisplayCheck = new QCheckBox(tr("Resize virtual display with window"), m_advancedDisplayGroup);
+    m_flexDisplayCheck = new QCheckBox(m_advancedDisplayGroup);
     layout->addRow(m_flexDisplayCheck);
+
+    auto *imeLbl = new QLabel(m_advancedDisplayGroup);
     m_displayImePolicyBox = new QComboBox(m_advancedDisplayGroup);
-    m_displayImePolicyBox->addItem(tr("Server default"), "");
+    m_displayImePolicyBox->addItem(QString(), "");
     m_displayImePolicyBox->addItem("local", "local");
     m_displayImePolicyBox->addItem("fallback", "fallback");
     m_displayImePolicyBox->addItem("hide", "hide");
-    layout->addRow(tr("IME policy"), m_displayImePolicyBox);
-    m_vdSystemDecorationsCheck = new QCheckBox(tr("Show system decorations"), m_advancedDisplayGroup);
+    layout->addRow(imeLbl, m_displayImePolicyBox);
+
+    m_vdSystemDecorationsCheck = new QCheckBox(m_advancedDisplayGroup);
     m_vdSystemDecorationsCheck->setChecked(true);
     layout->addRow(m_vdSystemDecorationsCheck);
-    m_vdDestroyContentCheck = new QCheckBox(tr("Destroy content on close"), m_advancedDisplayGroup);
+    m_vdDestroyContentCheck = new QCheckBox(m_advancedDisplayGroup);
     m_vdDestroyContentCheck->setChecked(true);
     layout->addRow(m_vdDestroyContentCheck);
 
     // Session Keep-Active & Start App controls (mounted in Tab 1 General)
-    m_keepActiveCheck = new QCheckBox(QStringLiteral("Keep device active"), this);
+    m_keepActiveCheck = new QCheckBox(this);
     m_startAppRowWidget = new QWidget(this);
     auto *startAppLayout = new QHBoxLayout(m_startAppRowWidget);
     startAppLayout->setContentsMargins(0, 0, 0, 0);
@@ -584,12 +732,42 @@ void Dialog::initAdvancedDisplayUi()
     m_startAppBox = new QComboBox(m_startAppRowWidget);
     m_startAppBox->setEditable(true);
     m_startAppBox->setInsertPolicy(QComboBox::NoInsert);
-    m_startAppBox->setPlaceholderText(QStringLiteral("com.android.settings (opsional)"));
     m_startAppBox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_refreshAppsBtn = new QPushButton(QStringLiteral("↻ Refresh App"), m_startAppRowWidget);
+    m_refreshAppsBtn = new QPushButton(m_startAppRowWidget);
     m_refreshAppsBtn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     startAppLayout->addWidget(m_startAppBox, 1);
     startAppLayout->addWidget(m_refreshAppsBtn, 0);
+
+    bindI18n([=]() {
+        m_advancedDisplayGroup->setTitle(trPlus(
+            QStringLiteral("Layar Lanjutan && Virtual Display (Android 10+)"),
+            QStringLiteral("Advanced && Virtual Display (Android 10+)")));
+        modeLbl->setText(trPlus(QStringLiteral("Mode Layar:"), QStringLiteral("Display Mode:")));
+        {
+            const QSignalBlocker b(m_displayModeBox);
+            m_displayModeBox->setItemText(0, trPlus(QStringLiteral("Layar Utama"), QStringLiteral("Primary Display")));
+            m_displayModeBox->setItemText(1, trPlus(QStringLiteral("ID Layar Tertentu"), QStringLiteral("Existing Display ID")));
+            m_displayModeBox->setItemText(2, trPlus(QStringLiteral("Layar Virtual Baru"), QStringLiteral("New Virtual Display")));
+        }
+        dispIdLbl->setText(trPlus(QStringLiteral("ID Layar:"), QStringLiteral("Display ID:")));
+        virtSizeLbl->setText(trPlus(QStringLiteral("Ukuran Virtual / DPI:"), QStringLiteral("Virtual Size / DPI:")));
+        cropLbl->setText(trPlus(QStringLiteral("Potong Area (Crop):"), QStringLiteral("Crop Area:")));
+        m_flexDisplayCheck->setText(trPlus(
+            QStringLiteral("Ikuti Ukuran Jendela (Flex Display)"),
+            QStringLiteral("Resize Virtual Display with Window")));
+        imeLbl->setText(trPlus(QStringLiteral("Kebijakan Keyboard (IME):"), QStringLiteral("IME Policy:")));
+        {
+            const QSignalBlocker b(m_displayImePolicyBox);
+            m_displayImePolicyBox->setItemText(0, trPlus(QStringLiteral("Bawaan Server"), QStringLiteral("Server Default")));
+        }
+        m_vdSystemDecorationsCheck->setText(trPlus(QStringLiteral("Tampilkan Dekorasi Sistem"), QStringLiteral("Show System Decorations")));
+        m_vdDestroyContentCheck->setText(trPlus(QStringLiteral("Hapus Konten Saat Ditutup"), QStringLiteral("Destroy Content on Close")));
+        m_keepActiveCheck->setText(trPlus(QStringLiteral("Jaga Perangkat Tetap Aktif"), QStringLiteral("Keep Device Active")));
+        m_startAppBox->setPlaceholderText(trPlus(
+            QStringLiteral("com.android.settings (opsional)"),
+            QStringLiteral("com.android.settings (optional)")));
+        m_refreshAppsBtn->setText(trPlus(QStringLiteral("↻ Muat Aplikasi"), QStringLiteral("↻ Refresh Apps")));
+    });
 
     connect(m_displayModeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &Dialog::updateAdvancedDisplayUi);
     connect(m_flexDisplayCheck, &QCheckBox::toggled, this, &Dialog::updateAdvancedDisplayUi);
@@ -608,74 +786,118 @@ void Dialog::initAdvancedConfigUi(QWidget *parent)
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto *group = new QGroupBox(tr("Application configuration"), content);
+    auto *group = new QGroupBox(content);
     auto *layout = new QFormLayout(group);
     layout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
+    auto *langLbl = new QLabel(group);
     m_configLanguageBox = new QComboBox(group);
-    m_configLanguageBox->addItem(tr("Automatic"), "Auto");
-    m_configLanguageBox->addItem("简体中文", "zh_CN");
-    m_configLanguageBox->addItem("English", "en_US");
-    m_configLanguageBox->addItem("日本語", "ja_JP");
-    m_configLanguageBox->addItem("한국어", "ko_KR");
-    layout->addRow(tr("Language"), m_configLanguageBox);
+    m_configLanguageBox->addItem(QString(), QStringLiteral("id_ID"));
+    m_configLanguageBox->addItem(QString(), QStringLiteral("en_US"));
+    m_configLanguageBox->addItem(QString(), QStringLiteral("Auto"));
+    layout->addRow(langLbl, m_configLanguageBox);
 
+    auto *titleLbl = new QLabel(group);
     m_configTitleEdit = new QLineEdit(group);
-    layout->addRow(tr("Window title"), m_configTitleEdit);
+    layout->addRow(titleLbl, m_configTitleEdit);
 
+    auto *pushLbl = new QLabel(group);
     m_configPushPathEdit = new QLineEdit(group);
     m_configPushPathEdit->setPlaceholderText("/sdcard/");
-    layout->addRow(tr("Push file path"), m_configPushPathEdit);
+    layout->addRow(pushLbl, m_configPushPathEdit);
 
+    auto *fpsLbl = new QLabel(group);
     m_configMaxFpsSpin = new QSpinBox(group);
     m_configMaxFpsSpin->setRange(0, 1000);
-    m_configMaxFpsSpin->setSpecialValueText(tr("Unlimited"));
-    layout->addRow(tr("Maximum FPS"), m_configMaxFpsSpin);
+    layout->addRow(fpsLbl, m_configMaxFpsSpin);
 
-    m_configRenderExpiredCheck = new QCheckBox(tr("Render expired video frames"), group);
+    m_configRenderExpiredCheck = new QCheckBox(group);
     layout->addRow(m_configRenderExpiredCheck);
 
+    auto *glLbl = new QLabel(group);
     m_configOpenGlBox = new QComboBox(group);
-    m_configOpenGlBox->addItem(tr("Automatic"), -1);
-    m_configOpenGlBox->addItem(tr("Software OpenGL"), 0);
-    m_configOpenGlBox->addItem(tr("OpenGL ES"), 1);
-    m_configOpenGlBox->addItem(tr("Desktop OpenGL"), 2);
-    m_configOpenGlBox->setToolTip(tr("Takes effect after restarting QtScrcpy."));
-    layout->addRow(tr("OpenGL backend"), m_configOpenGlBox);
+    m_configOpenGlBox->addItem(QString(), -1);
+    m_configOpenGlBox->addItem(QStringLiteral("Software OpenGL"), 0);
+    m_configOpenGlBox->addItem(QStringLiteral("OpenGL ES"), 1);
+    m_configOpenGlBox->addItem(QStringLiteral("Desktop OpenGL"), 2);
+    layout->addRow(glLbl, m_configOpenGlBox);
 
+    auto *srvLbl = new QLabel(group);
     m_configServerPathEdit = new QLineEdit(group);
     m_configServerPathEdit->setPlaceholderText("/data/local/tmp/scrcpy-server.jar");
-    layout->addRow(tr("Device server path"), m_configServerPathEdit);
+    layout->addRow(srvLbl, m_configServerPathEdit);
 
+    auto *adbLbl = new QLabel(group);
     m_configAdbPathEdit = new QLineEdit(group);
-    m_configAdbPathEdit->setPlaceholderText(tr("Use bundled ADB"));
-    layout->addRow(tr("ADB executable"), m_configAdbPathEdit);
+    layout->addRow(adbLbl, m_configAdbPathEdit);
 
+    auto *codecOptLbl = new QLabel(group);
     m_configCodecOptionsEdit = new QLineEdit(group);
     m_configCodecOptionsEdit->setPlaceholderText("profile=1,level=2");
-    layout->addRow(tr("Codec options"), m_configCodecOptionsEdit);
+    layout->addRow(codecOptLbl, m_configCodecOptionsEdit);
 
+    auto *codecNameLbl = new QLabel(group);
     m_configCodecNameEdit = new QLineEdit(group);
     m_configCodecNameEdit->setPlaceholderText("OMX.qcom.video.encoder.avc");
-    layout->addRow(tr("Codec name"), m_configCodecNameEdit);
+    layout->addRow(codecNameLbl, m_configCodecNameEdit);
 
+    auto *logLvlLbl = new QLabel(group);
     m_configLogLevelBox = new QComboBox(group);
     m_configLogLevelBox->addItem("verbose", "verbose");
     m_configLogLevelBox->addItem("debug", "debug");
     m_configLogLevelBox->addItem("info", "info");
     m_configLogLevelBox->addItem("warn", "warn");
     m_configLogLevelBox->addItem("error", "error");
-    layout->addRow(tr("Log level"), m_configLogLevelBox);
+    layout->addRow(logLvlLbl, m_configLogLevelBox);
 
     auto *buttons = new QHBoxLayout();
-    auto *openConfigButton = new QPushButton(tr("Open Config Directory"), group);
-    auto *openKeymapButton = new QPushButton(tr("Open Keymap Directory"), group);
-    auto *saveButton = new QPushButton(tr("Save"), group);
+    auto *openConfigButton = new QPushButton(group);
+    auto *openKeymapButton = new QPushButton(group);
+    auto *saveButton = new QPushButton(group);
+    saveButton->setProperty("btnRole", "success");
     buttons->addWidget(openConfigButton);
     buttons->addWidget(openKeymapButton);
     buttons->addStretch();
     buttons->addWidget(saveButton);
     layout->addRow(buttons);
+
+    bindI18n([=]() {
+        group->setTitle(trPlus(QStringLiteral("Konfigurasi Aplikasi"), QStringLiteral("Application Configuration")));
+        langLbl->setText(trPlus(QStringLiteral("Bahasa Aplikasi:"), QStringLiteral("Language:")));
+        {
+            const QSignalBlocker b(m_configLanguageBox);
+            m_configLanguageBox->setItemText(0, trPlus(QStringLiteral("Bahasa Indonesia (Bawaan)"), QStringLiteral("Bahasa Indonesia (Default)")));
+            m_configLanguageBox->setItemText(1, QStringLiteral("English"));
+            m_configLanguageBox->setItemText(2, trPlus(QStringLiteral("Otomatis (Ikuti Sistem)"), QStringLiteral("Automatic (System)")));
+        }
+        m_configLanguageBox->setToolTip(trPlus(
+            QStringLiteral("<b>Bahasa Antarmuka</b><br/>Berubah langsung secara real-time di seluruh aplikasi tanpa perlu restart."),
+            QStringLiteral("<b>Interface Language</b><br/>Switches immediately across the entire app without restarting.")));
+        titleLbl->setText(trPlus(QStringLiteral("Judul Jendela:"), QStringLiteral("Window Title:")));
+        pushLbl->setText(trPlus(QStringLiteral("Folder Tujuan Push File:"), QStringLiteral("Push File Path:")));
+        fpsLbl->setText(trPlus(QStringLiteral("Batas Maksimum FPS:"), QStringLiteral("Maximum FPS:")));
+        m_configMaxFpsSpin->setSpecialValueText(trPlus(QStringLiteral("Tanpa Batas"), QStringLiteral("Unlimited")));
+        m_configRenderExpiredCheck->setText(trPlus(QStringLiteral("Render Frame Video Kedaluwarsa"), QStringLiteral("Render Expired Video Frames")));
+        glLbl->setText(trPlus(QStringLiteral("Backend OpenGL:"), QStringLiteral("OpenGL Backend:")));
+        {
+            const QSignalBlocker b(m_configOpenGlBox);
+            m_configOpenGlBox->setItemText(0, trPlus(QStringLiteral("Otomatis"), QStringLiteral("Automatic")));
+        }
+        m_configOpenGlBox->setToolTip(trPlus(
+            QStringLiteral("Berlaku setelah aplikasi dibuka ulang."),
+            QStringLiteral("Takes effect after restarting QtScrcpy Plus.")));
+        srvLbl->setText(trPlus(QStringLiteral("Lokasi Server di HP:"), QStringLiteral("Device Server Path:")));
+        adbLbl->setText(trPlus(QStringLiteral("Lokasi Binary ADB:"), QStringLiteral("ADB Executable Path:")));
+        m_configAdbPathEdit->setPlaceholderText(trPlus(
+            QStringLiteral("Otomatis (Android SDK / Bawaan)"),
+            QStringLiteral("Automatic (Android SDK / Bundled)")));
+        codecOptLbl->setText(trPlus(QStringLiteral("Opsi Codec Video:"), QStringLiteral("Video Codec Options:")));
+        codecNameLbl->setText(trPlus(QStringLiteral("Nama Encoder Video:"), QStringLiteral("Video Encoder Name:")));
+        logLvlLbl->setText(trPlus(QStringLiteral("Level Log:"), QStringLiteral("Log Level:")));
+        openConfigButton->setText(trPlus(QStringLiteral("Buka Folder Config"), QStringLiteral("Open Config Folder")));
+        openKeymapButton->setText(trPlus(QStringLiteral("Buka Folder Keymap"), QStringLiteral("Open Keymap Folder")));
+        saveButton->setText(trPlus(QStringLiteral("✓ Simpan Konfigurasi"), QStringLiteral("✓ Save Configuration")));
+    });
 
     contentLayout->addWidget(group);
     contentLayout->addStretch();
@@ -688,14 +910,33 @@ void Dialog::initAdvancedConfigUi(QWidget *parent)
     connect(openKeymapButton, &QPushButton::clicked, this, [this] {
         openUserDirectory(getKeyMapPath());
     });
-    connect(saveButton, &QPushButton::clicked, this, &Dialog::saveAdvancedConfig);
+    connect(saveButton, &QPushButton::clicked, this, [this]() { saveAdvancedConfig(false); });
     loadAdvancedConfig();
+
+    // Instant 0-restart live language switch when user selects another language
+    connect(m_configLanguageBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (!m_configLanguageBox) return;
+        const QString code = m_configLanguageBox->currentData().toString();
+        if (!code.isEmpty()) {
+            AppI18n::instance().applyLanguage(code, true);
+            outLog(trPlus(QStringLiteral("[Bahasa] Bahasa aplikasi diubah langsung ke: %1"),
+                          QStringLiteral("[Language] Application language switched live to: %1"))
+                       .arg(m_configLanguageBox->currentText()));
+        }
+    });
 }
 
 void Dialog::loadAdvancedConfig()
 {
     Config &config = Config::getInstance();
-    m_configLanguageBox->setCurrentIndex(qMax(0, m_configLanguageBox->findData(config.getLanguage())));
+    if (m_configLanguageBox) {
+        const QSignalBlocker blocker(m_configLanguageBox);
+        int langIdx = m_configLanguageBox->findData(config.getLanguage());
+        if (langIdx < 0) {
+            langIdx = m_configLanguageBox->findData(QStringLiteral("id_ID"));
+        }
+        m_configLanguageBox->setCurrentIndex(qMax(0, langIdx));
+    }
     m_configTitleEdit->setText(config.getTitle());
     m_configPushPathEdit->setText(config.getPushFilePath());
     m_configMaxFpsSpin->setValue(qBound(0, config.getMaxFps(), m_configMaxFpsSpin->maximum()));
@@ -708,7 +949,7 @@ void Dialog::loadAdvancedConfig()
     m_configLogLevelBox->setCurrentIndex(qMax(0, m_configLogLevelBox->findData(config.getLogLevel())));
 }
 
-void Dialog::saveAdvancedConfig()
+void Dialog::saveAdvancedConfig(bool silent)
 {
     QString pushPath = m_configPushPathEdit->text().trimmed();
     if (!pushPath.isEmpty() && !pushPath.endsWith('/')) {
@@ -729,12 +970,22 @@ void Dialog::saveAdvancedConfig()
     values.insert("LogLevel", m_configLogLevelBox->currentData());
 
     if (!Config::getInstance().updateCommonConfig(values)) {
-        QMessageBox::warning(this, tr("Save failed"), tr("Unable to save config.ini."));
+        if (!silent) {
+            QMessageBox::warning(this,
+                trPlus(QStringLiteral("Gagal Menyimpan"), QStringLiteral("Save Failed")),
+                trPlus(QStringLiteral("Tidak dapat menyimpan config.ini."), QStringLiteral("Unable to save config.ini.")));
+        }
         return;
     }
     m_configPushPathEdit->setText(pushPath);
-    QMessageBox::information(this, tr("Configuration saved"),
-                             tr("The settings were saved to config.ini. Restart QtScrcpy for all changes to take effect."));
+    qsc::AdbProcess::setAdbPath(Config::getInstance().getAdbPath());
+    AppI18n::instance().applyLanguage(m_configLanguageBox->currentData().toString(), false);
+    if (!silent) {
+        QMessageBox::information(this,
+            trPlus(QStringLiteral("Konfigurasi Tersimpan"), QStringLiteral("Configuration Saved")),
+            trPlus(QStringLiteral("Pengaturan berhasil disimpan ke config.ini. Perubahan bahasa langsung aktif; beberapa opsi seperti Backend OpenGL berlaku saat aplikasi dibuka ulang."),
+                   QStringLiteral("Settings were saved to config.ini. Language updates apply immediately; low-level options such as OpenGL backend apply on next restart.")));
+    }
 }
 
 void Dialog::openUserDirectory(const QString &path)
@@ -824,6 +1075,9 @@ void Dialog::updateBootConfig(bool toView)
         if (m_autoInstallCompanionCheck) {
             m_autoInstallCompanionCheck->setChecked(config.autoInstallCompanion);
         }
+        if (m_noVideoCheck) {
+            m_noVideoCheck->setChecked(config.noVideo);
+        }
         if (ui->gameBox && ui->gameBox->count() > 0) {
             int kmIdx = !config.gameScript.isEmpty() ? ui->gameBox->findText(config.gameScript) : -1;
             if (kmIdx < 0) {
@@ -886,6 +1140,9 @@ void Dialog::updateBootConfig(bool toView)
         }
         if (m_autoInstallCompanionCheck) {
             config.autoInstallCompanion = m_autoInstallCompanionCheck->isChecked();
+        }
+        if (m_noVideoCheck) {
+            config.noVideo = m_noVideoCheck->isChecked();
         }
         if (ui->gameBox && !ui->gameBox->currentText().trimmed().isEmpty()) {
             config.gameScript = ui->gameBox->currentText().trimmed();
@@ -999,10 +1256,11 @@ void Dialog::on_updateDevice_clicked()
 
 void Dialog::updateVideoSourceUi()
 {
-    const bool camera = ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_CAMERA;
-    ui->cameraFacingLabel->setEnabled(camera);
-    ui->cameraFacingBox->setEnabled(camera);
-    ui->refreshCameraBtn->setEnabled(camera);
+    const bool noVideo = m_noVideoCheck && m_noVideoCheck->isChecked();
+    const bool camera = !noVideo && (ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_CAMERA);
+    ui->cameraFacingLabel->setEnabled(!noVideo && camera);
+    ui->cameraFacingBox->setEnabled(!noVideo && camera);
+    ui->refreshCameraBtn->setEnabled(!noVideo && camera);
     ui->closeScreenCheck->setEnabled(!camera);
     ui->stayAwakeCheck->setEnabled(!camera);
     ui->gameBox->setEnabled(!camera);
@@ -1011,7 +1269,47 @@ void Dialog::updateVideoSourceUi()
     ui->installSndcpyBtn->setEnabled(!camera);
     ui->startAudioBtn->setEnabled(!camera);
     if (m_advancedDisplayGroup) {
-        m_advancedDisplayGroup->setEnabled(!camera);
+        m_advancedDisplayGroup->setEnabled(!noVideo && !camera);
+    }
+    updateNoVideoModeUi();
+}
+
+void Dialog::updateNoVideoModeUi()
+{
+    const bool noVideo = m_noVideoCheck && m_noVideoCheck->isChecked();
+    const bool camera = !noVideo && (ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_CAMERA);
+
+    ui->videoSourceLabel->setEnabled(!noVideo);
+    ui->videoSourceBox->setEnabled(!noVideo);
+    ui->cameraFacingLabel->setEnabled(!noVideo && camera);
+    ui->cameraFacingBox->setEnabled(!noVideo && camera);
+    ui->refreshCameraBtn->setEnabled(!noVideo && camera);
+    ui->label_4->setEnabled(!noVideo);
+    ui->maxSizeBox->setEnabled(!noVideo);
+    ui->label_3->setEnabled(!noVideo);
+    ui->bitRateEdit->setEnabled(!noVideo);
+    ui->bitRateBox->setEnabled(!noVideo);
+    ui->decodeModeLabel->setEnabled(!noVideo);
+    ui->decodeModeBox->setEnabled(!noVideo);
+    ui->label_codecMode->setEnabled(!noVideo);
+    ui->codecModeBox->setEnabled(!noVideo);
+    ui->presetConfigBtn->setEnabled(!noVideo && ui->codecModeBox->currentIndex() > 0);
+    ui->fpsCheck->setEnabled(!noVideo);
+    ui->recordScreenCheck->setEnabled(!noVideo);
+    ui->notDisplayCheck->setEnabled(!noVideo);
+    ui->formatBox->setEnabled(!noVideo);
+    ui->recordPathEdt->setEnabled(!noVideo);
+    ui->selectRecordPathBtn->setEnabled(!noVideo);
+    if (m_advancedDisplayGroup) {
+        m_advancedDisplayGroup->setEnabled(!noVideo && !camera);
+    }
+    if (m_noVideoDisplayBanner) {
+        m_noVideoDisplayBanner->setVisible(noVideo);
+    }
+    if (ui->startServerBtn) {
+        ui->startServerBtn->setText(noVideo
+            ? trPlus(QStringLiteral("▶ Mulai Kontrol (Tanpa Video)"), QStringLiteral("▶ Start Control (No-Video)"))
+            : trPlus(QStringLiteral("▶ Mulai Mirror"), QStringLiteral("▶ Start Mirror")));
     }
 }
 
@@ -1026,21 +1324,25 @@ void Dialog::on_startServerBtn_clicked()
 
     // this is ok that "original" toUshort is 0
     quint16 videoSize = ui->maxSizeBox->currentText().trimmed().toUShort();
+    const bool noVideo = m_noVideoCheck && m_noVideoCheck->isChecked();
     qsc::DeviceParams params;
     params.serial = ui->serialBox->currentText().trimmed();
+    params.noVideo = noVideo;
     params.maxSize = videoSize;
     params.bitRate = getBitRate();
     // on devices with Android >= 10, the capture frame rate can be limited
     params.maxFps = static_cast<quint32>(Config::getInstance().getMaxFps());
-    params.videoSource = static_cast<qsc::VideoSource>(ui->videoSourceBox->currentIndex());
+    params.videoSource = noVideo
+            ? qsc::VIDEO_SOURCE_DISPLAY
+            : static_cast<qsc::VideoSource>(ui->videoSourceBox->currentIndex());
     params.cameraFacing = ui->cameraFacingBox->currentIndex() == 1
             ? qsc::CAMERA_FACING_FRONT
             : qsc::CAMERA_FACING_BACK;
     params.cameraId = ui->cameraFacingBox->currentData().toString();
-    const bool camera = params.videoSource == qsc::VIDEO_SOURCE_CAMERA;
+    const bool camera = !noVideo && (params.videoSource == qsc::VIDEO_SOURCE_CAMERA);
     params.closeScreen = !camera && ui->closeScreenCheck->isChecked();
     params.useReverse = ui->useReverseCheck->isChecked();
-    params.display = !ui->notDisplayCheck->isChecked();
+    params.display = noVideo ? true : !ui->notDisplayCheck->isChecked();
     params.renderExpiredFrames = Config::getInstance().getRenderExpiredFrames();
     if (ui->lockOrientationBox->currentIndex() > 0) {
         params.captureOrientationLock = 1;
@@ -1053,7 +1355,10 @@ void Dialog::on_startServerBtn_clicked()
         params.captureOrientation = 90;
     }
     params.stayAwake = !camera && ui->stayAwakeCheck->isChecked();
-    params.recordFile = ui->recordScreenCheck->isChecked();
+    params.recordFile = noVideo ? false : ui->recordScreenCheck->isChecked();
+    if (noVideo) {
+        outLog(QStringLiteral("[No-Video] Memulai Control-Only Mode (video=false, deteksi resolusi wm size sekali di awal)..."), false);
+    }
     params.recordPath = ui->recordPathEdt->text().trimmed();
     params.recordFileFormat = ui->formatBox->currentText().trimmed();
     params.serverLocalPath = getServerPath();
@@ -1100,9 +1405,9 @@ void Dialog::on_startServerBtn_clicked()
         }
     }
     // Disabled widgets may remain checked from persisted settings. Advanced
-    // display options are not valid for camera capture, so never copy them
-    // into camera session parameters.
-    if (!camera && m_advancedDisplayGroup && m_advancedDisplayGroup->isChecked()) {
+    // display options are not valid for camera capture or No-Video mode, so
+    // never copy them into those sessions.
+    if (!camera && !noVideo && m_advancedDisplayGroup && m_advancedDisplayGroup->isChecked()) {
         const int displayMode = m_displayModeBox->currentIndex();
         if (displayMode == 1) {
             bool ok = false;
@@ -1190,7 +1495,7 @@ void Dialog::on_refreshCameraBtn_clicked()
                 if (listResult == qsc::AdbProcess::AER_SUCCESS_START) {
                     return;
                 }
-                ui->refreshCameraBtn->setText(tr("refresh"));
+                ui->refreshCameraBtn->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
                 ui->refreshCameraBtn->setEnabled(ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_CAMERA);
 
                 if (listResult != qsc::AdbProcess::AER_SUCCESS_EXEC) {
@@ -1205,8 +1510,8 @@ void Dialog::on_refreshCameraBtn_clicked()
 
                 const int facingIndex = ui->cameraFacingBox->currentIndex();
                 ui->cameraFacingBox->clear();
-                ui->cameraFacingBox->addItem(tr("back"));
-                ui->cameraFacingBox->addItem(tr("front"));
+                ui->cameraFacingBox->addItem(trPlus(QStringLiteral("Belakang"), QStringLiteral("Back")));
+                ui->cameraFacingBox->addItem(trPlus(QStringLiteral("Depan"), QStringLiteral("Front")));
 
                 int cameraCount = 0;
                 while (matches.hasNext()) {
@@ -1231,7 +1536,7 @@ void Dialog::on_refreshCameraBtn_clicked()
         } else if (result == qsc::AdbProcess::AER_ERROR_EXEC
                    || result == qsc::AdbProcess::AER_ERROR_START
                    || result == qsc::AdbProcess::AER_ERROR_MISSING_BINARY) {
-            ui->refreshCameraBtn->setText(tr("refresh"));
+            ui->refreshCameraBtn->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
             ui->refreshCameraBtn->setEnabled(ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_CAMERA);
             outLog(tr("camera refresh failed"));
             pushAdb->deleteLater();
@@ -1256,7 +1561,7 @@ void Dialog::refreshApps()
     m_refreshAppsBtn->setText("...");
 
     auto restoreRefreshButton = [this]() {
-        m_refreshAppsBtn->setText(tr("refresh"));
+        m_refreshAppsBtn->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
         m_refreshAppsBtn->setEnabled(ui->videoSourceBox->currentIndex() == qsc::VIDEO_SOURCE_DISPLAY);
     };
 
@@ -1466,14 +1771,17 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
         return;
     }
     m_connectedSerials.insert(serial);
-    auto videoForm = new VideoForm(ui->framelessCheck->isChecked(), Config::getInstance().getSkin(), ui->showToolbar->isChecked(), ui->decodeModeBox->currentIndex());
+    auto dev = qsc::IDeviceManage::getInstance().getDevice(serial);
+    const bool noVideo = dev && dev->isNoVideoMode();
+    auto videoForm = new VideoForm(ui->framelessCheck->isChecked(), Config::getInstance().getSkin(), ui->showToolbar->isChecked(), ui->decodeModeBox->currentIndex(), noVideo);
     videoForm->setSerial(serial);
 
-    qsc::IDeviceManage::getInstance().getDevice(serial)->setUserData(static_cast<void*>(videoForm));
-    qsc::IDeviceManage::getInstance().getDevice(serial)->registerDeviceObserver(videoForm);
+    dev->setUserData(static_cast<void*>(videoForm));
+    dev->registerDeviceObserver(videoForm);
 
-
-    videoForm->showFPS(ui->fpsCheck->isChecked());
+    if (!noVideo) {
+        videoForm->showFPS(ui->fpsCheck->isChecked());
+    }
 
     if (ui->alwaysTopCheck->isChecked()) {
         videoForm->staysOnTop();
@@ -1487,7 +1795,9 @@ void Dialog::onDeviceConnected(bool success, const QString &serial, const QStrin
     if (name.isEmpty()) {
         name = Config::getInstance().getTitle();
     }
-    videoForm->setWindowTitle(name + "-" + serial);
+    videoForm->setWindowTitle(noVideo
+        ? trPlus(QStringLiteral("%1-%2 [Hanya-Kontrol]"), QStringLiteral("%1-%2 [Control-Only]")).arg(name, serial)
+        : (name + "-" + serial));
     videoForm->updateShowSize(size);
 
     bool deviceVer = size.height() > size.width();
@@ -1553,7 +1863,11 @@ void Dialog::on_wirelessDisConnectBtn_clicked()
 void Dialog::on_selectRecordPathBtn_clicked()
 {
     QFileDialog::Options options = QFileDialog::DontResolveSymlinks | QFileDialog::ShowDirsOnly;
-    QString directory = QFileDialog::getExistingDirectory(this, tr("select path"), "", options);
+    QString directory = QFileDialog::getExistingDirectory(
+        this,
+        trPlus(QStringLiteral("Pilih Folder Rekaman"), QStringLiteral("Select Recording Folder")),
+        "",
+        options);
     ui->recordPathEdt->setText(directory);
 }
 
@@ -1874,7 +2188,7 @@ void Dialog::showIpEditMenu(const QPoint &pos)
     QMenu *menu = ui->deviceIpEdt->lineEdit()->createStandardContextMenu();
     menu->addSeparator();
     
-    QAction *clearHistoryAction = new QAction(tr("Clear History"), menu);
+    QAction *clearHistoryAction = new QAction(trPlus(QStringLiteral("Hapus Riwayat"), QStringLiteral("Clear History")), menu);
     connect(clearHistoryAction, &QAction::triggered, this, [this]() {
         Config::getInstance().clearIpHistory();
         loadIpHistory();
@@ -1917,7 +2231,7 @@ void Dialog::showPortEditMenu(const QPoint &pos)
     QMenu *menu = ui->devicePortEdt->lineEdit()->createStandardContextMenu();
     menu->addSeparator();
     
-    QAction *clearHistoryAction = new QAction(tr("Clear History"), menu);
+    QAction *clearHistoryAction = new QAction(trPlus(QStringLiteral("Hapus Riwayat"), QStringLiteral("Clear History")), menu);
     connect(clearHistoryAction, &QAction::triggered, this, [this]() {
         Config::getInstance().clearPortHistory();
         loadPortHistory();
@@ -2072,7 +2386,7 @@ QWidget *Dialog::createStudioHeaderUi()
     titleRow->addWidget(titleLbl);
     titleRow->addWidget(verBadge);
     titleRow->addStretch();
-    auto *subLbl = new QLabel(QStringLiteral("Low-Latency Android Gaming Mirror • Mouse Macro • Live Companion HUD"), bar);
+    auto *subLbl = new QLabel(bar);
     subLbl->setProperty("role", "subtitle");
     brandCol->addLayout(titleRow);
     brandCol->addWidget(subLbl);
@@ -2080,51 +2394,73 @@ QWidget *Dialog::createStudioHeaderUi()
 
     m_headerRecoilBtn = new QPushButton(QStringLiteral("⚡ Mouse Macro: STANDBY"), bar);
     m_headerRecoilBtn->setProperty("btnRole", "chip");
-    m_headerRecoilBtn->setToolTip(QStringLiteral("Klik untuk langsung membuka tab Mouse Macro."));
     connect(m_headerRecoilBtn, &QPushButton::clicked, this, [this]() { openNrtuiStudio(false); });
     layout->addWidget(m_headerRecoilBtn);
 
-    auto *aboutBtn = new QPushButton(QStringLiteral("About"), bar);
+    auto *aboutBtn = new QPushButton(bar);
     aboutBtn->setProperty("btnRole", "chip");
-    aboutBtn->setToolTip(QStringLiteral("Tentang QtScrcpy Plus & Cek Pembaruan GitHub."));
     connect(aboutBtn, &QPushButton::clicked, this, &Dialog::showAboutAndUpdateDialog);
     layout->addWidget(aboutBtn);
+
+    bindI18n([this, subLbl, aboutBtn]() {
+        subLbl->setText(trPlus(
+            QStringLiteral("Mirror Gaming Android Latensi Rendah • Mouse Macro • Live Companion HUD"),
+            QStringLiteral("Low-Latency Android Gaming Mirror • Mouse Macro • Live Companion HUD")));
+        if (m_headerRecoilBtn) {
+            m_headerRecoilBtn->setToolTip(trPlus(
+                QStringLiteral("Klik untuk langsung membuka tab Mouse Macro."),
+                QStringLiteral("Click to jump directly to the Mouse Macro tab.")));
+        }
+        aboutBtn->setText(trPlus(QStringLiteral("Tentang"), QStringLiteral("About")));
+        aboutBtn->setToolTip(trPlus(
+            QStringLiteral("Tentang QtScrcpy Plus & Cek Pembaruan GitHub."),
+            QStringLiteral("About QtScrcpy Plus & Check GitHub Updates.")));
+    });
 
     return bar;
 }
 
 void Dialog::polishAndReflowLayouts()
 {
-    // 1. Clean consistent Indonesian studio labels across Left Sidebar
-    ui->simpleGroupBox->setTitle(QStringLiteral("Koneksi Cepat"));
-    ui->usbGroupBox->setTitle(QStringLiteral("Perangkat USB"));
-    ui->wirelessGroupBox->setTitle(QStringLiteral("Koneksi Wi-Fi"));
-    ui->adbGroupBox->setTitle(QStringLiteral("Konsol Perintah ADB Kustom"));
-
-    ui->usbConnectBtn->setText(QStringLiteral("⚡ Koneksi USB"));
-    ui->wifiConnectBtn->setText(QStringLiteral("📶 Koneksi Wi-Fi"));
-    ui->label_10->setText(QStringLiteral("Perangkat Terdeteksi (Klik 2× untuk Mirror):"));
+    // 1. Clean consistent live-localized labels across Left Sidebar
     ui->label_10->setProperty("role", "hint");
-
-    ui->label_2->setText(QStringLiteral("Serial:"));
-    ui->label_9->setText(QStringLiteral("Alias:"));
-    ui->userNameEdt->setPlaceholderText(QStringLiteral("Nama alias HP..."));
-    ui->updateNameBtn->setText(QStringLiteral("Simpan"));
     ui->updateNameBtn->setMinimumWidth(68);
-    ui->updateDevice->setText(QStringLiteral("↻ Refresh"));
     ui->updateDevice->setMinimumWidth(84);
-    ui->startServerBtn->setText(QStringLiteral("▶ Start Mirror"));
-    ui->stopServerBtn->setText(QStringLiteral("■ Stop"));
-    ui->getIPBtn->setText(QStringLiteral("Ambil IP"));
-    ui->startAdbdBtn->setText(QStringLiteral("Buka ADBD"));
-    ui->stopAllServerBtn->setText(QStringLiteral("Stop Semua"));
 
-    ui->installSndcpyBtn->setText(QStringLiteral("⬇ Install Audio (sndcpy)"));
-    ui->startAudioBtn->setText(QStringLiteral("▶ Start Audio"));
-    ui->stopAudioBtn->setText(QStringLiteral("■ Stop Audio"));
+    bindI18n([this]() {
+        ui->simpleGroupBox->setTitle(trPlus(QStringLiteral("Koneksi Cepat"), QStringLiteral("Quick Connect")));
+        ui->usbGroupBox->setTitle(trPlus(QStringLiteral("Perangkat USB"), QStringLiteral("USB Device")));
+        ui->wirelessGroupBox->setTitle(trPlus(QStringLiteral("Koneksi Wi-Fi"), QStringLiteral("Wi-Fi Connection")));
+        ui->adbGroupBox->setTitle(trPlus(QStringLiteral("Konsol Perintah ADB Kustom"), QStringLiteral("Custom ADB Command Console")));
 
-    ui->wirelessConnectBtn->setText(QStringLiteral("Hubungkan Wi-Fi"));
-    ui->wirelessDisConnectBtn->setText(QStringLiteral("Putuskan"));
+        ui->usbConnectBtn->setText(trPlus(QStringLiteral("⚡ Koneksi USB"), QStringLiteral("⚡ USB Connect")));
+        ui->wifiConnectBtn->setText(trPlus(QStringLiteral("📶 Koneksi Wi-Fi"), QStringLiteral("📶 Wi-Fi Connect")));
+        ui->label_10->setText(trPlus(
+            QStringLiteral("Perangkat Terdeteksi (Klik 2× untuk Mulai):"),
+            QStringLiteral("Detected Devices (Double-click to Start):")));
+
+        ui->label_2->setText(QStringLiteral("Serial:"));
+        ui->label_9->setText(QStringLiteral("Alias:"));
+        ui->userNameEdt->setPlaceholderText(trPlus(QStringLiteral("Nama alias HP..."), QStringLiteral("Phone alias...")));
+        ui->updateNameBtn->setText(trPlus(QStringLiteral("Simpan"), QStringLiteral("Save")));
+        ui->updateDevice->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
+        ui->stopServerBtn->setText(trPlus(QStringLiteral("■ Hentikan"), QStringLiteral("■ Stop")));
+        ui->getIPBtn->setText(trPlus(QStringLiteral("Ambil IP"), QStringLiteral("Get IP")));
+        ui->startAdbdBtn->setText(trPlus(QStringLiteral("Buka ADBD"), QStringLiteral("Start ADBD")));
+        ui->stopAllServerBtn->setText(trPlus(QStringLiteral("Hentikan Semua"), QStringLiteral("Stop All")));
+
+        ui->installSndcpyBtn->setText(trPlus(QStringLiteral("⬇ Pasang Audio (sndcpy)"), QStringLiteral("⬇ Install Audio (sndcpy)")));
+        ui->startAudioBtn->setText(trPlus(QStringLiteral("▶ Mulai Audio"), QStringLiteral("▶ Start Audio")));
+        ui->stopAudioBtn->setText(trPlus(QStringLiteral("■ Hentikan Audio"), QStringLiteral("■ Stop Audio")));
+
+        ui->wirelessConnectBtn->setText(trPlus(QStringLiteral("Hubungkan Wi-Fi"), QStringLiteral("Connect Wi-Fi")));
+        ui->wirelessDisConnectBtn->setText(trPlus(QStringLiteral("Putuskan"), QStringLiteral("Disconnect")));
+
+        ui->label_7->setText(trPlus(QStringLiteral("Perintah ADB:"), QStringLiteral("ADB Command:")));
+        ui->adbCommandBtn->setText(trPlus(QStringLiteral("Jalankan"), QStringLiteral("Run")));
+        ui->stopAdbBtn->setText(trPlus(QStringLiteral("Hentikan"), QStringLiteral("Stop")));
+    });
+    updateNoVideoModeUi();
 
     // 2. Reflow Koneksi Cepat (USB primary left, Wi-Fi right, sleek device list)
     if (ui->verticalLayout_4) {
@@ -2232,10 +2568,7 @@ void Dialog::polishAndReflowLayouts()
         adbLayout->setContentsMargins(12, 16, 12, 12);
         adbLayout->setSpacing(8);
     }
-    ui->label_7->setText(QStringLiteral("Perintah ADB:"));
-    ui->adbCommandBtn->setText(QStringLiteral("Jalankan"));
     ui->adbCommandBtn->setProperty("btnRole", "primary");
-    ui->stopAdbBtn->setText(QStringLiteral("Hentikan"));
 }
 
 void Dialog::initGeneralTab(QWidget *parent)
@@ -2252,24 +2585,18 @@ void Dialog::initGeneralTab(QWidget *parent)
     root->setSpacing(12);
 
     // === CARD 1: QUICK PRESETS & THEME ===
-    auto *presetBox = new QGroupBox(QStringLiteral("Preset Cepat & Tema Tampilan"), content);
+    auto *presetBox = new QGroupBox(content);
     auto *presetLay = new QVBoxLayout(presetBox);
     presetLay->setContentsMargins(14, 16, 14, 12);
     presetLay->setSpacing(10);
 
     auto *presetRow = new QHBoxLayout();
     presetRow->setSpacing(10);
-    auto *phonePresetBtn = new QPushButton(QStringLiteral("⚡ Mode Layar HP (0-Latency 100 Kbps)"), presetBox);
+    auto *phonePresetBtn = new QPushButton(presetBox);
     phonePresetBtn->setProperty("btnRole", "primary");
-    phonePresetBtn->setToolTip(QStringLiteral(
-        "<b>Preset Realtime 0-Latency (Default Gaming Layar HP)</b><br/>"
-        "Setel otomatis: <b>1280 Touch-Grid • 100 Kbps • 30 FPS • VideoToolbox+Metal • Show FPS OFF</b>."));
     connect(phonePresetBtn, &QPushButton::clicked, this, &Dialog::applyUltraSmoothPhonePreset);
 
-    auto *hdPresetBtn = new QPushButton(QStringLiteral("🖥 Mode HD 1080p (4 Mbps • 60 FPS)"), presetBox);
-    hdPresetBtn->setToolTip(QStringLiteral(
-        "<b>Preset HD Mirror (Tampilan Tajam di Layar MacBook)</b><br/>"
-        "Setel otomatis: <b>1080p • 4 Mbps • 60 FPS • VideoToolbox+Metal</b>."));
+    auto *hdPresetBtn = new QPushButton(presetBox);
     connect(hdPresetBtn, &QPushButton::clicked, this, &Dialog::applyHdMirrorPreset);
 
     presetRow->addWidget(phonePresetBtn, 1);
@@ -2278,19 +2605,18 @@ void Dialog::initGeneralTab(QWidget *parent)
 
     auto *themeRow = new QHBoxLayout();
     themeRow->setSpacing(10);
-    themeRow->addWidget(new QLabel(QStringLiteral("Tema Tampilan:"), presetBox), 0);
+    auto *themeLbl = new QLabel(presetBox);
+    themeRow->addWidget(themeLbl, 0);
     m_themeBox = new QComboBox(presetBox);
     m_themeBox->addItems(ThemeManager::themeNames());
     m_themeBox->setCurrentIndex(ThemeManager::savedThemeIndex());
     m_themeBox->setMinimumWidth(210);
-    m_themeBox->setToolTip(QStringLiteral(
-        "<b>Pilih Tema QtScrcpy Plus</b><br/>Ganti palet warna seluruh aplikasi secara instan (tersimpan otomatis)."));
     connect(m_themeBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [](int idx) {
         ThemeManager::saveThemeIndex(idx);
         ThemeManager::applyTheme(idx);
     });
     themeRow->addWidget(m_themeBox, 0);
-    auto *themeHint = new QLabel(QStringLiteral("Default aktif: QtScrcpy Plus (Cyber Cyan) • 1280 / 100 Kbps / VideoToolbox+Metal"), presetBox);
+    auto *themeHint = new QLabel(presetBox);
     themeHint->setProperty("role", "hint");
     themeHint->setWordWrap(true);
     themeRow->addWidget(themeHint, 1);
@@ -2298,28 +2624,31 @@ void Dialog::initGeneralTab(QWidget *parent)
     root->addWidget(presetBox);
 
     // === CARD 2: SESSION BEHAVIOR & AUTO-START APP ===
-    auto *sessionBox = new QGroupBox(QStringLiteral("Perilaku Sesi & Aplikasi Awal"), content);
+    auto *sessionBox = new QGroupBox(content);
     auto *sessionLay = new QVBoxLayout(sessionBox);
     sessionLay->setContentsMargins(14, 16, 14, 12);
     sessionLay->setSpacing(10);
+
+    m_noVideoCheck = new QCheckBox(sessionBox);
+    connect(m_noVideoCheck, &QCheckBox::toggled, this, [this](bool) {
+        updateVideoSourceUi();
+    });
+    connect(m_noVideoCheck, &QCheckBox::clicked, this, [this](bool) {
+        updateBootConfig(false);
+    });
+    sessionLay->addWidget(m_noVideoCheck);
 
     auto *chkGrid = new QGridLayout();
     chkGrid->setHorizontalSpacing(18);
     chkGrid->setVerticalSpacing(8);
     ui->useReverseCheck->setParent(sessionBox);
-    ui->useReverseCheck->setText(QStringLiteral("Reverse Connection (ADB Reverse)"));
     ui->showToolbar->setParent(sessionBox);
-    ui->showToolbar->setText(QStringLiteral("Tampilkan Toolbar Samping Mirror"));
     ui->stayAwakeCheck->setParent(sessionBox);
-    ui->stayAwakeCheck->setText(QStringLiteral("Stay Awake (Cegah Layar HP Tidur)"));
     ui->closeScreenCheck->setParent(sessionBox);
-    ui->closeScreenCheck->setText(QStringLiteral("Matikan Layar Fisik HP Otomatis"));
     if (m_keepActiveCheck) {
         m_keepActiveCheck->setParent(sessionBox);
-        m_keepActiveCheck->setText(QStringLiteral("Keep Device Active"));
     }
     ui->quitOnCloseCheck->setParent(sessionBox);
-    ui->quitOnCloseCheck->setText(QStringLiteral("Keluar Aplikasi Saat Jendela Ditutup"));
 
     chkGrid->addWidget(ui->useReverseCheck, 0, 0);
     chkGrid->addWidget(ui->showToolbar, 0, 1);
@@ -2331,10 +2660,12 @@ void Dialog::initGeneralTab(QWidget *parent)
     chkGrid->addWidget(ui->quitOnCloseCheck, 2, 1);
     sessionLay->addLayout(chkGrid);
 
+    QLabel *autoAppLbl = nullptr;
     if (m_startAppRowWidget) {
         auto *appRow = new QHBoxLayout();
         appRow->setSpacing(8);
-        appRow->addWidget(new QLabel(QStringLiteral("Auto-Start App HP:"), sessionBox), 0);
+        autoAppLbl = new QLabel(sessionBox);
+        appRow->addWidget(autoAppLbl, 0);
         m_startAppRowWidget->setParent(sessionBox);
         appRow->addWidget(m_startAppRowWidget, 1);
         sessionLay->addLayout(appRow);
@@ -2342,7 +2673,7 @@ void Dialog::initGeneralTab(QWidget *parent)
     root->addWidget(sessionBox);
 
     // === CARD 3: AUDIO FORWARDING (SNDCPY) ===
-    auto *audioBox = new QGroupBox(QStringLiteral("Audio Forwarding (sndcpy)"), content);
+    auto *audioBox = new QGroupBox(content);
     auto *audioLay = new QVBoxLayout(audioBox);
     audioLay->setContentsMargins(14, 16, 14, 12);
     audioLay->setSpacing(8);
@@ -2354,13 +2685,13 @@ void Dialog::initGeneralTab(QWidget *parent)
         }
         audioLay->addWidget(ui->usbWidget3);
     }
-    auto *audioHint = new QLabel(QStringLiteral("Teruskan audio HP Android ke speaker/headset Mac melalui sndcpy (port 28200)."), audioBox);
+    auto *audioHint = new QLabel(audioBox);
     audioHint->setProperty("role", "hint");
     audioLay->addWidget(audioHint);
     root->addWidget(audioBox);
 
     // === CARD 4: SCREEN RECORDING ===
-    auto *recBox = new QGroupBox(QStringLiteral("Perekaman Layar (Screen Recording)"), content);
+    auto *recBox = new QGroupBox(content);
     auto *recLay = new QVBoxLayout(recBox);
     recLay->setContentsMargins(14, 16, 14, 12);
     recLay->setSpacing(8);
@@ -2368,11 +2699,8 @@ void Dialog::initGeneralTab(QWidget *parent)
     auto *recTop = new QHBoxLayout();
     recTop->setSpacing(14);
     ui->recordScreenCheck->setParent(recBox);
-    ui->recordScreenCheck->setText(QStringLiteral("Rekam Layar ke File"));
     ui->notDisplayCheck->setParent(recBox);
-    ui->notDisplayCheck->setText(QStringLiteral("Rekam di Background (Tanpa Video)"));
     ui->label_6->setParent(recBox);
-    ui->label_6->setText(QStringLiteral("Format:"));
     ui->formatBox->setParent(recBox);
     ui->formatBox->setMinimumWidth(82);
     recTop->addWidget(ui->recordScreenCheck);
@@ -2385,16 +2713,85 @@ void Dialog::initGeneralTab(QWidget *parent)
     auto *recPathRow = new QHBoxLayout();
     recPathRow->setSpacing(8);
     ui->label_5->setParent(recBox);
-    ui->label_5->setText(QStringLiteral("Folder Simpan:"));
     ui->recordPathEdt->setParent(recBox);
-    ui->recordPathEdt->setPlaceholderText(QStringLiteral("Pilih folder tujuan rekaman..."));
     ui->selectRecordPathBtn->setParent(recBox);
-    ui->selectRecordPathBtn->setText(QStringLiteral("Pilih Folder..."));
     recPathRow->addWidget(ui->label_5, 0);
     recPathRow->addWidget(ui->recordPathEdt, 1);
     recPathRow->addWidget(ui->selectRecordPathBtn, 0);
     recLay->addLayout(recPathRow);
     root->addWidget(recBox);
+
+    bindI18n([this, presetBox, phonePresetBtn, hdPresetBtn, themeLbl, themeHint,
+              sessionBox, autoAppLbl, audioBox, audioHint, recBox]() {
+        presetBox->setTitle(trPlus(QStringLiteral("Preset Cepat && Tema Tampilan"), QStringLiteral("Quick Presets && UI Theme")));
+        phonePresetBtn->setText(trPlus(
+            QStringLiteral("⚡ Mode Layar HP (0-Latensi 100 Kbps)"),
+            QStringLiteral("⚡ Phone Screen Mode (0-Latency 100 Kbps)")));
+        phonePresetBtn->setToolTip(trPlus(
+            QStringLiteral("<b>Preset Realtime 0-Latensi (Bawaan Gaming Layar HP)</b><br/>"
+                           "Setel otomatis: <b>1280 Touch-Grid • 100 Kbps • 30 FPS • VideoToolbox+Metal • Overlay FPS OFF</b>."),
+            QStringLiteral("<b>Realtime 0-Latency Preset (Default Phone-Screen Gaming)</b><br/>"
+                           "Auto-configures: <b>1280 Touch-Grid • 100 Kbps • 30 FPS • VideoToolbox+Metal • Show FPS OFF</b>.")));
+        hdPresetBtn->setText(trPlus(
+            QStringLiteral("🖥 Mode HD 1080p (4 Mbps • 60 FPS)"),
+            QStringLiteral("🖥 HD 1080p Mode (4 Mbps • 60 FPS)")));
+        hdPresetBtn->setToolTip(trPlus(
+            QStringLiteral("<b>Preset HD Mirror (Tampilan Tajam di Layar MacBook)</b><br/>"
+                           "Setel otomatis: <b>1080p • 4 Mbps • 60 FPS • VideoToolbox+Metal</b>."),
+            QStringLiteral("<b>HD Mirror Preset (Crisp Display on MacBook Screen)</b><br/>"
+                           "Auto-configures: <b>1080p • 4 Mbps • 60 FPS • VideoToolbox+Metal</b>.")));
+        themeLbl->setText(trPlus(QStringLiteral("Tema Tampilan:"), QStringLiteral("UI Theme:")));
+        if (m_themeBox) {
+            m_themeBox->setToolTip(trPlus(
+                QStringLiteral("<b>Pilih Tema QtScrcpy Plus</b><br/>Ganti palet warna seluruh aplikasi secara instan (tersimpan otomatis)."),
+                QStringLiteral("<b>Choose QtScrcpy Plus Theme</b><br/>Switch the entire app color palette instantly (auto-saved).")));
+        }
+        themeHint->setText(trPlus(
+            QStringLiteral("Bawaan aktif: QtScrcpy Plus (Cyber Cyan) • 1280 / 100 Kbps / VideoToolbox+Metal"),
+            QStringLiteral("Active default: QtScrcpy Plus (Cyber Cyan) • 1280 / 100 Kbps / VideoToolbox+Metal")));
+
+        sessionBox->setTitle(trPlus(QStringLiteral("Perilaku Sesi && Aplikasi Awal"), QStringLiteral("Session Behavior && Startup App")));
+        if (m_noVideoCheck) {
+            m_noVideoCheck->setText(trPlus(
+                QStringLiteral("⚡ Mode Tanpa-Video / Hanya-Kontrol (Matikan Video HP • Jendela Kontrol Kosong)"),
+                QStringLiteral("⚡ No-Video / Control-Only Mode (Disable Phone Video • Blank Control Window)")));
+            m_noVideoCheck->setToolTip(trPlus(
+                QStringLiteral("<b>Mode Tanpa-Video / Hanya-Kontrol (Opsional • Bawaan OFF)</b><br/>"
+                               "Mematikan video encoding &amp; stream dari HP (<code>video=false</code>) untuk 0% beban GPU/encoder dan menampilkan jendela kontrol kosong ringan di macOS.<br/>"
+                               "• Resolusi &amp; orientasi layar HP diambil sekali di awal (<code>adb shell wm size</code>) agar koordinat Keymap 1:1 tetap presisi.<br/>"
+                               "• Fokus keyboard, kunci kursor (<code>~</code>), Mouse Macro, dan USB Overlay Sync (<code>:27199</code>) tetap berjalan normal.<br/>"
+                               "• Gunakan <b>Ctrl+Shift+R</b> pada jendela blank untuk membalik kanvas Portrait ↔ Landscape secara instan."),
+                QStringLiteral("<b>No-Video / Control-Only Mode (Optional • Default OFF)</b><br/>"
+                               "Disables phone video encoding &amp; streaming (<code>video=false</code>) for 0% GPU/encoder load and opens a lightweight blank control window on macOS.<br/>"
+                               "• Phone screen size &amp; orientation are probed once at startup (<code>adb shell wm size</code>) for 1:1 Keymap accuracy.<br/>"
+                               "• Keyboard focus, cursor lock (<code>~</code>), Mouse Macro, and USB Overlay Sync (<code>:27199</code>) stay fully active.<br/>"
+                               "• Press <b>Ctrl+Shift+R</b> on the blank window to flip Portrait ↔ Landscape instantly.")));
+        }
+        ui->useReverseCheck->setText(trPlus(QStringLiteral("Koneksi Reverse (ADB Reverse)"), QStringLiteral("Reverse Connection (ADB Reverse)")));
+        ui->showToolbar->setText(trPlus(QStringLiteral("Tampilkan Toolbar Samping Mirror"), QStringLiteral("Show Side Mirror Toolbar")));
+        ui->stayAwakeCheck->setText(trPlus(QStringLiteral("Tetap Menyala (Cegah HP Tidur)"), QStringLiteral("Stay Awake (Prevent Phone Sleep)")));
+        ui->closeScreenCheck->setText(trPlus(QStringLiteral("Matikan Layar Fisik HP Otomatis"), QStringLiteral("Turn Off Physical Phone Screen")));
+        if (m_keepActiveCheck) {
+            m_keepActiveCheck->setText(trPlus(QStringLiteral("Jaga Perangkat Tetap Aktif"), QStringLiteral("Keep Device Active")));
+        }
+        ui->quitOnCloseCheck->setText(trPlus(QStringLiteral("Keluar Aplikasi Saat Jendela Ditutup"), QStringLiteral("Quit App When Window Closes")));
+        if (autoAppLbl) {
+            autoAppLbl->setText(trPlus(QStringLiteral("Aplikasi Awal HP:"), QStringLiteral("Auto-Start Phone App:")));
+        }
+
+        audioBox->setTitle(trPlus(QStringLiteral("Penerusan Audio (sndcpy)"), QStringLiteral("Audio Forwarding (sndcpy)")));
+        audioHint->setText(trPlus(
+            QStringLiteral("Teruskan audio HP Android ke speaker/headset Mac melalui sndcpy (port 28200)."),
+            QStringLiteral("Forward Android device audio to Mac speakers/headset via sndcpy (port 28200).")));
+
+        recBox->setTitle(trPlus(QStringLiteral("Perekaman Layar"), QStringLiteral("Screen Recording")));
+        ui->recordScreenCheck->setText(trPlus(QStringLiteral("Rekam Layar ke File"), QStringLiteral("Record Screen to File")));
+        ui->notDisplayCheck->setText(trPlus(QStringLiteral("Rekam di Latar Belakang (Tanpa Video)"), QStringLiteral("Record in Background (No Display)")));
+        ui->label_6->setText(QStringLiteral("Format:"));
+        ui->label_5->setText(trPlus(QStringLiteral("Folder Simpan:"), QStringLiteral("Save Folder:")));
+        ui->recordPathEdt->setPlaceholderText(trPlus(QStringLiteral("Pilih folder tujuan rekaman..."), QStringLiteral("Choose recording output folder...")));
+        ui->selectRecordPathBtn->setText(trPlus(QStringLiteral("Pilih Folder..."), QStringLiteral("Browse...")));
+    });
 
     root->addStretch();
     scroll->setWidget(content);
@@ -2415,20 +2812,31 @@ void Dialog::initDisplayTab(QWidget *parent)
     root->setSpacing(12);
 
     // === CARD 1: STREAM QUALITY & HARDWARE DECODER ===
-    auto *streamBox = new QGroupBox(QStringLiteral("Kualitas Video & Hardware Decoder"), content);
-    auto *streamGrid = new QGridLayout(streamBox);
-    streamGrid->setContentsMargins(14, 16, 14, 14);
+    auto *streamBox = new QGroupBox(content);
+    auto *streamVBox = new QVBoxLayout(streamBox);
+    streamVBox->setContentsMargins(14, 16, 14, 14);
+    streamVBox->setSpacing(10);
+
+    m_noVideoDisplayBanner = new QLabel(streamBox);
+    m_noVideoDisplayBanner->setWordWrap(true);
+    m_noVideoDisplayBanner->setStyleSheet(QStringLiteral(
+        "QLabel { color: #38BDF8; background-color: rgba(14, 165, 233, 28); "
+        "border: 1px solid rgba(56, 189, 248, 95); border-radius: 6px; "
+        "padding: 6px 10px; font-size: 12px; font-weight: 600; }"));
+    m_noVideoDisplayBanner->setVisible(false);
+    streamVBox->addWidget(m_noVideoDisplayBanner);
+
+    auto *streamGrid = new QGridLayout();
+    streamGrid->setContentsMargins(0, 0, 0, 0);
     streamGrid->setHorizontalSpacing(12);
     streamGrid->setVerticalSpacing(10);
+    streamVBox->addLayout(streamGrid);
 
     ui->videoSourceLabel->setParent(streamBox);
-    ui->videoSourceLabel->setText(QStringLiteral("Sumber Video:"));
     ui->videoSourceBox->setParent(streamBox);
     ui->cameraFacingLabel->setParent(streamBox);
-    ui->cameraFacingLabel->setText(QStringLiteral("Kamera:"));
     ui->cameraFacingBox->setParent(streamBox);
     ui->refreshCameraBtn->setParent(streamBox);
-    ui->refreshCameraBtn->setText(QStringLiteral("↻ Refresh"));
 
     auto *camRow = new QHBoxLayout();
     camRow->setSpacing(6);
@@ -2441,10 +2849,8 @@ void Dialog::initDisplayTab(QWidget *parent)
     streamGrid->addLayout(camRow, 0, 3);
 
     ui->label_4->setParent(streamBox);
-    ui->label_4->setText(QStringLiteral("Resolusi Maks:"));
     ui->maxSizeBox->setParent(streamBox);
     ui->label_3->setParent(streamBox);
-    ui->label_3->setText(QStringLiteral("Bit Rate:"));
     ui->bitRateEdit->setParent(streamBox);
     ui->bitRateBox->setParent(streamBox);
 
@@ -2459,17 +2865,14 @@ void Dialog::initDisplayTab(QWidget *parent)
     streamGrid->addLayout(brRow, 1, 3);
 
     ui->decodeModeLabel->setParent(streamBox);
-    ui->decodeModeLabel->setText(QStringLiteral("Decode Mode:"));
     ui->decodeModeBox->setParent(streamBox);
     streamGrid->addWidget(ui->decodeModeLabel, 2, 0);
     streamGrid->addWidget(ui->decodeModeBox, 2, 1, 1, 3);
 
     ui->label_codecMode->setParent(streamBox);
-    ui->label_codecMode->setText(QStringLiteral("Encoder Preset:"));
     ui->codecModeBox->setParent(streamBox);
     ui->presetConfigBtn->setParent(streamBox);
     ui->label_8->setParent(streamBox);
-    ui->label_8->setText(QStringLiteral("Kunci Orientasi:"));
     ui->lockOrientationBox->setParent(streamBox);
 
     auto *codecRow = new QHBoxLayout();
@@ -2484,26 +2887,44 @@ void Dialog::initDisplayTab(QWidget *parent)
     root->addWidget(streamBox);
 
     // === CARD 2: MIRROR WINDOW OPTIONS ===
-    auto *winBox = new QGroupBox(QStringLiteral("Opsi Jendela Mirror"), content);
+    auto *winBox = new QGroupBox(content);
     auto *winRow = new QHBoxLayout(winBox);
     winRow->setContentsMargins(14, 16, 14, 12);
     winRow->setSpacing(20);
     ui->fpsCheck->setParent(winBox);
-    ui->fpsCheck->setText(QStringLiteral("Tampilkan Overlay FPS"));
     ui->alwaysTopCheck->setParent(winBox);
-    ui->alwaysTopCheck->setText(QStringLiteral("Always on Top (Selalu di Atas)"));
     ui->framelessCheck->setParent(winBox);
-    ui->framelessCheck->setText(QStringLiteral("Frameless (Tanpa Bingkai)"));
     winRow->addWidget(ui->fpsCheck);
     winRow->addWidget(ui->alwaysTopCheck);
     winRow->addWidget(ui->framelessCheck);
     winRow->addStretch();
     root->addWidget(winBox);
 
+    bindI18n([this, streamBox, winBox]() {
+        streamBox->setTitle(trPlus(QStringLiteral("Kualitas Video && Dekoder Hardware"), QStringLiteral("Video Quality && Hardware Decoder")));
+        if (m_noVideoDisplayBanner) {
+            m_noVideoDisplayBanner->setText(trPlus(
+                QStringLiteral("⚡ Mode Tanpa-Video / Hanya-Kontrol sedang AKTIF — stream & dekoder video dimatikan (ubah di tab Umum)."),
+                QStringLiteral("⚡ No-Video / Control-Only Mode is ACTIVE — video stream & decoder are disabled (change in General tab).")));
+        }
+        ui->videoSourceLabel->setText(trPlus(QStringLiteral("Sumber Video:"), QStringLiteral("Video Source:")));
+        ui->cameraFacingLabel->setText(trPlus(QStringLiteral("Kamera:"), QStringLiteral("Camera:")));
+        ui->refreshCameraBtn->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
+        ui->label_4->setText(trPlus(QStringLiteral("Resolusi Maks:"), QStringLiteral("Max Resolution:")));
+        ui->label_3->setText(trPlus(QStringLiteral("Bitrate:"), QStringLiteral("Bit Rate:")));
+        ui->decodeModeLabel->setText(trPlus(QStringLiteral("Mode Dekoder:"), QStringLiteral("Decode Mode:")));
+        ui->label_codecMode->setText(trPlus(QStringLiteral("Preset Encoder:"), QStringLiteral("Encoder Preset:")));
+        ui->label_8->setText(trPlus(QStringLiteral("Kunci Orientasi:"), QStringLiteral("Lock Orientation:")));
+
+        winBox->setTitle(trPlus(QStringLiteral("Opsi Jendela Mirror"), QStringLiteral("Mirror Window Options")));
+        ui->fpsCheck->setText(trPlus(QStringLiteral("Tampilkan Overlay FPS"), QStringLiteral("Show FPS Overlay")));
+        ui->alwaysTopCheck->setText(trPlus(QStringLiteral("Selalu di Atas (Always on Top)"), QStringLiteral("Always on Top")));
+        ui->framelessCheck->setText(trPlus(QStringLiteral("Tanpa Bingkai (Frameless)"), QStringLiteral("Frameless Window")));
+    });
+
     // === CARD 3: ADVANCED / VIRTUAL DISPLAY ===
     if (m_advancedDisplayGroup) {
         m_advancedDisplayGroup->setParent(content);
-        m_advancedDisplayGroup->setTitle(QStringLiteral("Advanced & Virtual Display (Android 10+)"));
         root->addWidget(m_advancedDisplayGroup);
     }
 
@@ -2534,7 +2955,7 @@ void Dialog::initKeymapTab(QWidget *parent)
     };
 
     // === CARD 1: ACTIVE KEYMAP PROFILE BAR ===
-    auto *profileBox = new QGroupBox(QStringLiteral("Profil Keymap Aktif"), content);
+    auto *profileBox = new QGroupBox(content);
     auto *profileLay = new QHBoxLayout(profileBox);
     profileLay->setContentsMargins(14, 16, 14, 12);
     profileLay->setSpacing(8);
@@ -2542,20 +2963,19 @@ void Dialog::initKeymapTab(QWidget *parent)
     ui->gameBox->setParent(profileBox);
     ui->gameBox->setMinimumWidth(190);
     ui->refreshGameScriptBtn->setParent(profileBox);
-    ui->refreshGameScriptBtn->setText(QStringLiteral("↻ Refresh"));
     ui->applyScriptBtn->setParent(profileBox);
-    ui->applyScriptBtn->setText(QStringLiteral("✓ Terapkan Sekarang"));
     ui->applyScriptBtn->setProperty("btnRole", "success");
 
-    auto *openKmFolderBtn = new QPushButton(QStringLiteral("Buka Folder"), profileBox);
+    auto *openKmFolderBtn = new QPushButton(profileBox);
     connect(openKmFolderBtn, &QPushButton::clicked, this, [this]() {
         openUserDirectory(getKeyMapPath());
     });
 
-    m_keymapFileBadge = new QLabel(QStringLiteral("Aktif: -"), profileBox);
+    m_keymapFileBadge = new QLabel(profileBox);
     m_keymapFileBadge->setProperty("role", "badge");
 
-    profileLay->addWidget(new QLabel(QStringLiteral("Profil JSON:"), profileBox), 0);
+    auto *profileJsonLbl = new QLabel(profileBox);
+    profileLay->addWidget(profileJsonLbl, 0);
     profileLay->addWidget(ui->gameBox, 1);
     profileLay->addWidget(ui->refreshGameScriptBtn, 0);
     profileLay->addWidget(ui->applyScriptBtn, 0);
@@ -2564,8 +2984,7 @@ void Dialog::initKeymapTab(QWidget *parent)
     root->addWidget(profileBox);
 
     // === CARD 2: REDESIGNED KEYMAP BUTTON MANAGER + INTERACTIVE 16:9 PHONE SCREEN RADAR ===
-    auto *nodeMgrBox = new QGroupBox(
-        QStringLiteral("Manajer Tombol Keymap & Interactive 16:9 Screen Radar"), content);
+    auto *nodeMgrBox = new QGroupBox(content);
     auto *nodeMgrLayout = new QVBoxLayout(nodeMgrBox);
     nodeMgrLayout->setContentsMargins(14, 16, 14, 14);
     nodeMgrLayout->setSpacing(10);
@@ -2573,20 +2992,19 @@ void Dialog::initKeymapTab(QWidget *parent)
     // Toolbar: Count badge + Instant search + Type filter
     auto *filterBar = new QHBoxLayout();
     filterBar->setSpacing(8);
-    m_kmCountBadge = new QLabel(QStringLiteral("0 Tombol"), nodeMgrBox);
+    m_kmCountBadge = new QLabel(nodeMgrBox);
     m_kmCountBadge->setProperty("role", "badge");
 
     m_kmSearchEdit = new QLineEdit(nodeMgrBox);
-    m_kmSearchEdit->setPlaceholderText(QStringLiteral("Cari fungsi atau tombol (mis. Tembak, LMB, Key_Y, Reload)..."));
     m_kmSearchEdit->setClearButtonEnabled(true);
     connect(m_kmSearchEdit, &QLineEdit::textChanged, this, &Dialog::refreshKeymapNodesTable);
 
     m_kmFilterTypeBox = new QComboBox(nodeMgrBox);
-    m_kmFilterTypeBox->addItem(QStringLiteral("Semua Tipe"), QStringLiteral("ALL"));
-    m_kmFilterTypeBox->addItem(QStringLiteral("● Tap"), QStringLiteral("CLICK"));
-    m_kmFilterTypeBox->addItem(QStringLiteral("◎ 2× Tap"), QStringLiteral("DOUBLE"));
-    m_kmFilterTypeBox->addItem(QStringLiteral("↗ Swipe / Drag"), QStringLiteral("DRAG"));
-    m_kmFilterTypeBox->addItem(QStringLiteral("⇄ Toggle Kursor"), QStringLiteral("SWITCH"));
+    m_kmFilterTypeBox->addItem(QString(), QStringLiteral("ALL"));
+    m_kmFilterTypeBox->addItem(QString(), QStringLiteral("CLICK"));
+    m_kmFilterTypeBox->addItem(QString(), QStringLiteral("DOUBLE"));
+    m_kmFilterTypeBox->addItem(QString(), QStringLiteral("DRAG"));
+    m_kmFilterTypeBox->addItem(QString(), QStringLiteral("SWITCH"));
     m_kmFilterTypeBox->setMinimumWidth(145);
     connect(m_kmFilterTypeBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &Dialog::refreshKeymapNodesTable);
@@ -2601,9 +3019,6 @@ void Dialog::initKeymapTab(QWidget *parent)
     splitRow->setSpacing(12);
 
     m_keymapNodesTable = new QTableWidget(0, 4, nodeMgrBox);
-    m_keymapNodesTable->setHorizontalHeaderLabels({
-        QStringLiteral("Fungsi / Aksi"), QStringLiteral("Tombol"), QStringLiteral("Tipe"), QStringLiteral("Koordinat")
-    });
     m_keymapNodesTable->verticalHeader()->setVisible(false);
     m_keymapNodesTable->verticalHeader()->setDefaultSectionSize(32);
     m_keymapNodesTable->setAlternatingRowColors(true);
@@ -2638,13 +3053,12 @@ void Dialog::initKeymapTab(QWidget *parent)
     nodeFormGrid->setVerticalSpacing(8);
 
     m_kmNodeCommentEdit = new QLineEdit(inspectorCard);
-    m_kmNodeCommentEdit->setPlaceholderText(QStringLiteral("Contoh: Tembak / Reload / Granat / Scope"));
 
     m_kmNodeTypeBox = new QComboBox(inspectorCard);
-    m_kmNodeTypeBox->addItem(QStringLiteral("● Tap (KMT_CLICK)"), QStringLiteral("CLICK"));
-    m_kmNodeTypeBox->addItem(QStringLiteral("◎ Double Tap (KMT_CLICK_TWICE)"), QStringLiteral("DOUBLE"));
-    m_kmNodeTypeBox->addItem(QStringLiteral("↗ Swipe / Drag (KMT_DRAG)"), QStringLiteral("DRAG"));
-    m_kmNodeTypeBox->addItem(QStringLiteral("⇄ Toggle Kursor (switchMap)"), QStringLiteral("SWITCH"));
+    m_kmNodeTypeBox->addItem(QString(), QStringLiteral("CLICK"));
+    m_kmNodeTypeBox->addItem(QString(), QStringLiteral("DOUBLE"));
+    m_kmNodeTypeBox->addItem(QString(), QStringLiteral("DRAG"));
+    m_kmNodeTypeBox->addItem(QString(), QStringLiteral("SWITCH"));
 
     m_kmNodeKeyBtn = new UniversalInput::KeyCaptureButton(
         UniversalInput::KeyCaptureButton::KeymapNameMode, true, inspectorCard);
@@ -2655,14 +3069,19 @@ void Dialog::initKeymapTab(QWidget *parent)
     m_kmNodeYSpin = makeSpin(inspectorCard, 0.01, 0.99, 0.005, 3);
     m_kmNodeYSpin->setValue(0.500);
 
-    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Nama Fungsi:"), inspectorCard), 0, 0);
+    auto *funcNameLbl = new QLabel(inspectorCard);
+    auto *actTypeLbl = new QLabel(inspectorCard);
+    auto *recKeyLbl = new QLabel(inspectorCard);
+    auto *posXyLbl = new QLabel(inspectorCard);
+
+    nodeFormGrid->addWidget(funcNameLbl, 0, 0);
     nodeFormGrid->addWidget(m_kmNodeCommentEdit, 0, 1);
-    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Tipe Aksi:"), inspectorCard), 0, 2);
+    nodeFormGrid->addWidget(actTypeLbl, 0, 2);
     nodeFormGrid->addWidget(m_kmNodeTypeBox, 0, 3);
 
-    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Tombol (Rekam):"), inspectorCard), 1, 0);
+    nodeFormGrid->addWidget(recKeyLbl, 1, 0);
     nodeFormGrid->addWidget(m_kmNodeKeyBtn, 1, 1);
-    nodeFormGrid->addWidget(new QLabel(QStringLiteral("Posisi X / Y:"), inspectorCard), 1, 2);
+    nodeFormGrid->addWidget(posXyLbl, 1, 2);
     auto *xyRow = new QHBoxLayout();
     xyRow->setSpacing(6);
     xyRow->addWidget(m_kmNodeXSpin);
@@ -2679,9 +3098,10 @@ void Dialog::initKeymapTab(QWidget *parent)
     m_kmNodeEndXSpin->setValue(0.500);
     m_kmNodeEndYSpin = makeSpin(m_kmDragEndWidget, 0.01, 0.99, 0.005, 3);
     m_kmNodeEndYSpin->setValue(0.360);
-    auto *dragHint = new QLabel(QStringLiteral("Tip: Klik kanan / Shift+Klik pada layar radar 16:9 untuk atur tujuan Swipe."), m_kmDragEndWidget);
+    auto *dragEndLbl = new QLabel(m_kmDragEndWidget);
+    auto *dragHint = new QLabel(m_kmDragEndWidget);
     dragHint->setProperty("role", "hint");
-    dragEndRow->addWidget(new QLabel(QStringLiteral("Tujuan Swipe End X / Y:"), m_kmDragEndWidget));
+    dragEndRow->addWidget(dragEndLbl);
     dragEndRow->addWidget(m_kmNodeEndXSpin);
     dragEndRow->addWidget(m_kmNodeEndYSpin);
     dragEndRow->addWidget(dragHint, 1);
@@ -2690,21 +3110,21 @@ void Dialog::initKeymapTab(QWidget *parent)
 
     auto *nodeBtnRow = new QHBoxLayout();
     nodeBtnRow->setSpacing(8);
-    auto *addNodeBtn = new QPushButton(QStringLiteral("+ Tambah Baru"), inspectorCard);
+    auto *addNodeBtn = new QPushButton(inspectorCard);
     addNodeBtn->setProperty("btnRole", "success");
     connect(addNodeBtn, &QPushButton::clicked, this, [this]() { addOrUpdateKeymapNode(false); });
 
-    auto *updNodeBtn = new QPushButton(QStringLiteral("✓ Update Terpilih"), inspectorCard);
+    auto *updNodeBtn = new QPushButton(inspectorCard);
     updNodeBtn->setProperty("btnRole", "primary");
     connect(updNodeBtn, &QPushButton::clicked, this, [this]() { addOrUpdateKeymapNode(true); });
 
-    auto *dupNodeBtn = new QPushButton(QStringLiteral("⧉ Duplikat"), inspectorCard);
+    auto *dupNodeBtn = new QPushButton(inspectorCard);
     connect(dupNodeBtn, &QPushButton::clicked, this, &Dialog::duplicateSelectedKeymapNode);
 
-    auto *resetNodeBtn = new QPushButton(QStringLiteral("↺ Reset"), inspectorCard);
+    auto *resetNodeBtn = new QPushButton(inspectorCard);
     connect(resetNodeBtn, &QPushButton::clicked, this, &Dialog::resetKeymapNodeEditor);
 
-    auto *delNodeBtn = new QPushButton(QStringLiteral("🗑 Hapus"), inspectorCard);
+    auto *delNodeBtn = new QPushButton(inspectorCard);
     delNodeBtn->setProperty("btnRole", "danger");
     connect(delNodeBtn, &QPushButton::clicked, this, &Dialog::deleteSelectedKeymapNode);
 
@@ -2811,12 +3231,12 @@ void Dialog::initKeymapTab(QWidget *parent)
     });
 
     // === CARD 3: 360 CAMERA SENSITIVITY, WASD & MACOS MOUSE CALIBRATION ===
-    auto *sensBox = new QGroupBox(QStringLiteral("Sensitivitas Kamera 360°, Joystick WASD & Kalibrasi Mouse"), content);
+    auto *sensBox = new QGroupBox(content);
     auto *sensLayout = new QVBoxLayout(sensBox);
     sensLayout->setContentsMargins(14, 16, 14, 14);
     sensLayout->setSpacing(10);
 
-    auto *hintLbl = new QLabel(QStringLiteral("Angka speedRatio lebih KECIL = putaran kamera lebih CEPAT; lebih BESAR = lebih halus & presisi."), sensBox);
+    auto *hintLbl = new QLabel(sensBox);
     hintLbl->setProperty("role", "hint");
     hintLbl->setWordWrap(true);
     sensLayout->addWidget(hintLbl);
@@ -2834,24 +3254,31 @@ void Dialog::initKeymapTab(QWidget *parent)
     m_wasdUpSpin = makeSpin(sensBox, 0.03, 0.35, 0.01, 3);
     m_wasdDownSpin = makeSpin(sensBox, 0.03, 0.35, 0.01, 3);
 
-    grid->addWidget(new QLabel(QStringLiteral("Speed Ratio X (Kiri/Kanan):"), sensBox), 0, 0);
+    auto *srXLbl = new QLabel(sensBox);
+    auto *srYLbl = new QLabel(sensBox);
+    auto *ancXLbl = new QLabel(sensBox);
+    auto *ancYLbl = new QLabel(sensBox);
+    auto *wasdLrLbl = new QLabel(sensBox);
+    auto *wasdUdLbl = new QLabel(sensBox);
+
+    grid->addWidget(srXLbl, 0, 0);
     grid->addWidget(m_sensXSpin, 0, 1);
-    grid->addWidget(new QLabel(QStringLiteral("Speed Ratio Y (Atas/Bawah):"), sensBox), 0, 2);
+    grid->addWidget(srYLbl, 0, 2);
     grid->addWidget(m_sensYSpin, 0, 3);
 
-    grid->addWidget(new QLabel(QStringLiteral("Anchor Kamera X (startPos):"), sensBox), 1, 0);
+    grid->addWidget(ancXLbl, 1, 0);
     grid->addWidget(m_anchorXSpin, 1, 1);
-    grid->addWidget(new QLabel(QStringLiteral("Anchor Kamera Y (startPos):"), sensBox), 1, 2);
+    grid->addWidget(ancYLbl, 1, 2);
     grid->addWidget(m_anchorYSpin, 1, 3);
 
-    grid->addWidget(new QLabel(QStringLiteral("WASD Offset Kiri / Kanan:"), sensBox), 2, 0);
+    grid->addWidget(wasdLrLbl, 2, 0);
     auto *lrRow = new QHBoxLayout();
     lrRow->setSpacing(6);
     lrRow->addWidget(m_wasdLeftSpin);
     lrRow->addWidget(m_wasdRightSpin);
     grid->addLayout(lrRow, 2, 1);
 
-    grid->addWidget(new QLabel(QStringLiteral("WASD Offset Atas / Bawah:"), sensBox), 2, 2);
+    grid->addWidget(wasdUdLbl, 2, 2);
     auto *udRow = new QHBoxLayout();
     udRow->setSpacing(6);
     udRow->addWidget(m_wasdUpSpin);
@@ -2870,17 +3297,17 @@ void Dialog::initKeymapTab(QWidget *parent)
 
     auto *sensBtnRow = new QHBoxLayout();
     sensBtnRow->setSpacing(8);
-    auto *saveApplyBtn = new QPushButton(QStringLiteral("Simpan Sensitivitas & Apply"), sensBox);
+    auto *saveApplyBtn = new QPushButton(sensBox);
     saveApplyBtn->setProperty("btnRole", "success");
     connect(saveApplyBtn, &QPushButton::clicked, this, &Dialog::saveKeymapTuningToJson);
 
-    auto *reloadJsonBtn = new QPushButton(QStringLiteral("Muat Ulang JSON"), sensBox);
+    auto *reloadJsonBtn = new QPushButton(sensBox);
     connect(reloadJsonBtn, &QPushButton::clicked, this, &Dialog::loadKeymapTuningFromJson);
 
-    m_mouseLinearBtn = new QPushButton(QStringLiteral("Akselerasi Mouse macOS: Cek..."), sensBox);
+    m_mouseLinearBtn = new QPushButton(sensBox);
     connect(m_mouseLinearBtn, &QPushButton::clicked, this, &Dialog::toggleMacMouseLinear);
 
-    auto *restoreTpBtn = new QPushButton(QStringLiteral("Pulihkan Trackpad macOS"), sensBox);
+    auto *restoreTpBtn = new QPushButton(sensBox);
     restoreTpBtn->setProperty("btnRole", "danger");
     connect(restoreTpBtn, &QPushButton::clicked, this, &Dialog::restoreMacTrackpadNow);
 
@@ -2891,6 +3318,85 @@ void Dialog::initKeymapTab(QWidget *parent)
     sensBtnRow->addWidget(restoreTpBtn);
     sensLayout->addLayout(sensBtnRow);
     root->addWidget(sensBox);
+
+    bindI18n([this, profileBox, profileJsonLbl, openKmFolderBtn, nodeMgrBox,
+              funcNameLbl, actTypeLbl, recKeyLbl, posXyLbl, dragEndLbl, dragHint,
+              addNodeBtn, updNodeBtn, dupNodeBtn, resetNodeBtn, delNodeBtn,
+              sensBox, hintLbl, srXLbl, srYLbl, ancXLbl, ancYLbl, wasdLrLbl, wasdUdLbl,
+              saveApplyBtn, reloadJsonBtn, restoreTpBtn]() {
+        profileBox->setTitle(trPlus(QStringLiteral("Profil Keymap Aktif"), QStringLiteral("Active Keymap Profile")));
+        profileJsonLbl->setText(trPlus(QStringLiteral("Profil JSON:"), QStringLiteral("JSON Profile:")));
+        ui->refreshGameScriptBtn->setText(trPlus(QStringLiteral("↻ Segarkan"), QStringLiteral("↻ Refresh")));
+        ui->applyScriptBtn->setText(trPlus(QStringLiteral("✓ Terapkan Sekarang"), QStringLiteral("✓ Apply Now")));
+        openKmFolderBtn->setText(trPlus(QStringLiteral("Buka Folder"), QStringLiteral("Open Folder")));
+
+        nodeMgrBox->setTitle(trPlus(
+            QStringLiteral("Manajer Tombol Keymap && Radar Layar Interaktif 16:9"),
+            QStringLiteral("Keymap Button Manager && Interactive 16:9 Screen Radar")));
+        if (m_kmSearchEdit) {
+            m_kmSearchEdit->setPlaceholderText(trPlus(
+                QStringLiteral("Cari fungsi atau tombol (mis. Tembak, LMB, Key_Y, Reload)..."),
+                QStringLiteral("Search action or key (e.g. Fire, LMB, Key_Y, Reload)...")));
+        }
+        if (m_kmFilterTypeBox && m_kmFilterTypeBox->count() >= 5) {
+            const QSignalBlocker blocker(m_kmFilterTypeBox);
+            m_kmFilterTypeBox->setItemText(0, trPlus(QStringLiteral("Semua Tipe"), QStringLiteral("All Types")));
+            m_kmFilterTypeBox->setItemText(1, QStringLiteral("● Tap"));
+            m_kmFilterTypeBox->setItemText(2, QStringLiteral("◎ 2× Tap"));
+            m_kmFilterTypeBox->setItemText(3, trPlus(QStringLiteral("↗ Geser / Drag"), QStringLiteral("↗ Swipe / Drag")));
+            m_kmFilterTypeBox->setItemText(4, trPlus(QStringLiteral("⇄ Alihkan Kursor"), QStringLiteral("⇄ Toggle Cursor")));
+        }
+        if (m_keymapNodesTable) {
+            m_keymapNodesTable->setHorizontalHeaderLabels({
+                trPlus(QStringLiteral("Fungsi / Aksi"), QStringLiteral("Function / Action")),
+                trPlus(QStringLiteral("Tombol"), QStringLiteral("Key")),
+                trPlus(QStringLiteral("Tipe"), QStringLiteral("Type")),
+                trPlus(QStringLiteral("Koordinat"), QStringLiteral("Coordinates"))
+            });
+        }
+        funcNameLbl->setText(trPlus(QStringLiteral("Nama Fungsi:"), QStringLiteral("Action Name:")));
+        if (m_kmNodeCommentEdit) {
+            m_kmNodeCommentEdit->setPlaceholderText(trPlus(
+                QStringLiteral("Contoh: Tembak / Reload / Granat / Scope"),
+                QStringLiteral("Example: Fire / Reload / Grenade / Scope")));
+        }
+        actTypeLbl->setText(trPlus(QStringLiteral("Tipe Aksi:"), QStringLiteral("Action Type:")));
+        if (m_kmNodeTypeBox && m_kmNodeTypeBox->count() >= 4) {
+            const QSignalBlocker blocker(m_kmNodeTypeBox);
+            m_kmNodeTypeBox->setItemText(0, QStringLiteral("● Tap (KMT_CLICK)"));
+            m_kmNodeTypeBox->setItemText(1, trPlus(QStringLiteral("◎ Ketuk 2× (KMT_CLICK_TWICE)"), QStringLiteral("◎ Double Tap (KMT_CLICK_TWICE)")));
+            m_kmNodeTypeBox->setItemText(2, trPlus(QStringLiteral("↗ Geser / Drag (KMT_DRAG)"), QStringLiteral("↗ Swipe / Drag (KMT_DRAG)")));
+            m_kmNodeTypeBox->setItemText(3, trPlus(QStringLiteral("⇄ Alihkan Kursor (switchMap)"), QStringLiteral("⇄ Toggle Cursor (switchMap)")));
+        }
+        recKeyLbl->setText(trPlus(QStringLiteral("Tombol (Rekam):"), QStringLiteral("Key (Capture):")));
+        posXyLbl->setText(trPlus(QStringLiteral("Posisi X / Y:"), QStringLiteral("Position X / Y:")));
+        dragEndLbl->setText(trPlus(QStringLiteral("Tujuan Geser End X / Y:"), QStringLiteral("Swipe Target End X / Y:")));
+        dragHint->setText(trPlus(
+            QStringLiteral("Tip: Klik kanan / Shift+Klik pada layar radar 16:9 untuk atur tujuan Geser."),
+            QStringLiteral("Tip: Right-click / Shift+Click on the 16:9 radar to set Swipe target.")));
+
+        addNodeBtn->setText(trPlus(QStringLiteral("+ Tambah Baru"), QStringLiteral("+ Add New")));
+        updNodeBtn->setText(trPlus(QStringLiteral("✓ Perbarui Terpilih"), QStringLiteral("✓ Update Selected")));
+        dupNodeBtn->setText(trPlus(QStringLiteral("⧉ Duplikat"), QStringLiteral("⧉ Duplicate")));
+        resetNodeBtn->setText(trPlus(QStringLiteral("↺ Reset"), QStringLiteral("↺ Reset")));
+        delNodeBtn->setText(trPlus(QStringLiteral("🗑 Hapus"), QStringLiteral("🗑 Delete")));
+
+        sensBox->setTitle(trPlus(
+            QStringLiteral("Sensitivitas Kamera 360°, Joystick WASD && Kalibrasi Mouse"),
+            QStringLiteral("360° Camera Sensitivity, WASD Joystick && Mouse Calibration")));
+        hintLbl->setText(trPlus(
+            QStringLiteral("Angka speedRatio lebih KECIL = putaran kamera lebih CEPAT; lebih BESAR = lebih halus & presisi."),
+            QStringLiteral("SMALLER speedRatio = FASTER camera turn; LARGER = smoother & higher precision.")));
+        srXLbl->setText(trPlus(QStringLiteral("Speed Ratio X (Kiri/Kanan):"), QStringLiteral("Speed Ratio X (Left/Right):")));
+        srYLbl->setText(trPlus(QStringLiteral("Speed Ratio Y (Atas/Bawah):"), QStringLiteral("Speed Ratio Y (Up/Down):")));
+        ancXLbl->setText(trPlus(QStringLiteral("Anchor Kamera X (startPos):"), QStringLiteral("Camera Anchor X (startPos):")));
+        ancYLbl->setText(trPlus(QStringLiteral("Anchor Kamera Y (startPos):"), QStringLiteral("Camera Anchor Y (startPos):")));
+        wasdLrLbl->setText(trPlus(QStringLiteral("WASD Offset Kiri / Kanan:"), QStringLiteral("WASD Left / Right Offset:")));
+        wasdUdLbl->setText(trPlus(QStringLiteral("WASD Offset Atas / Bawah:"), QStringLiteral("WASD Up / Down Offset:")));
+        saveApplyBtn->setText(trPlus(QStringLiteral("Simpan Sensitivitas && Terapkan"), QStringLiteral("Save Sensitivity && Apply")));
+        reloadJsonBtn->setText(trPlus(QStringLiteral("Muat Ulang JSON"), QStringLiteral("Reload JSON")));
+        restoreTpBtn->setText(trPlus(QStringLiteral("Pulihkan Trackpad macOS"), QStringLiteral("Restore macOS Trackpad")));
+    });
 
     root->addStretch();
     scroll->setWidget(content);
@@ -2914,17 +3420,17 @@ void Dialog::initMobileTab(QWidget *parent)
     root->setSpacing(12);
 
     // === CARD 1: CONNECTION DOCTOR ===
-    auto *docBox = new QGroupBox(QStringLiteral("Status Koneksi Perangkat (Connection Doctor)"), content);
+    auto *docBox = new QGroupBox(content);
     auto *docLay = new QHBoxLayout(docBox);
     docLay->setContentsMargins(14, 16, 14, 12);
     docLay->setSpacing(8);
-    m_doctorAdbBadge = new QLabel(QStringLiteral("ADB: Menunggu"), docBox);
+    m_doctorAdbBadge = new QLabel(docBox);
     m_doctorAdbBadge->setProperty("role", "badge");
-    m_doctorCompanionBadge = new QLabel(QStringLiteral("Companion APK: Cek..."), docBox);
+    m_doctorCompanionBadge = new QLabel(docBox);
     m_doctorCompanionBadge->setProperty("role", "badge");
-    m_doctorTunnelBadge = new QLabel(QStringLiteral("USB Sync :27199: Standby"), docBox);
+    m_doctorTunnelBadge = new QLabel(docBox);
     m_doctorTunnelBadge->setProperty("role", "badge");
-    auto *recheckBtn = new QPushButton(QStringLiteral("↻ Cek Status"), docBox);
+    auto *recheckBtn = new QPushButton(docBox);
     recheckBtn->setProperty("btnRole", "chip");
     connect(recheckBtn, &QPushButton::clicked, this, [this]() {
         const QString serial = ui->serialBox ? ui->serialBox->currentText().trimmed() : QString();
@@ -2941,7 +3447,7 @@ void Dialog::initMobileTab(QWidget *parent)
     root->addWidget(docBox);
 
     // === CARD 2: COMPANION APK MANAGER (AUTO-INSTALL DISABLED BY DEFAULT) ===
-    auto *compBox = new QGroupBox(QStringLiteral("QtScrcpy Plus Companion APK (Android Overlay HUD)"), content);
+    auto *compBox = new QGroupBox(content);
     auto *compVBox = new QVBoxLayout(compBox);
     compVBox->setContentsMargins(14, 16, 14, 14);
     compVBox->setSpacing(10);
@@ -2956,9 +3462,7 @@ void Dialog::initMobileTab(QWidget *parent)
         Config::getInstance().setUserBootConfig(bootCfg);
     }
 
-    m_autoInstallCompanionCheck = new QCheckBox(
-        QStringLiteral("Auto-Download & Auto-Install Companion APK (+ Auto-Grant Izin Overlay) saat ADB terhubung"),
-        compBox);
+    m_autoInstallCompanionCheck = new QCheckBox(compBox);
     m_autoInstallCompanionCheck->setChecked(Config::getInstance().getUserBootConfig().autoInstallCompanion);
     connect(m_autoInstallCompanionCheck, &QCheckBox::toggled, this, [](bool checked) {
         QSettings s(QStringLiteral("xDiego1st"), QStringLiteral("QtScrcpyPlusUI"));
@@ -2969,10 +3473,7 @@ void Dialog::initMobileTab(QWidget *parent)
     });
     compVBox->addWidget(m_autoInstallCompanionCheck);
 
-    auto *optInHint = new QLabel(QStringLiteral(
-        "Default OFF: Aplikasi tidak akan mengunduh atau memasang APK secara otomatis. "
-        "Jika Companion APK sudah terpasang di HP, layanan HUD & USB Sync (:27199) tetap tersambung otomatis saat Start Mirror."),
-        compBox);
+    auto *optInHint = new QLabel(compBox);
     optInHint->setProperty("role", "hint");
     optInHint->setWordWrap(true);
     compVBox->addWidget(optInHint);
@@ -2982,7 +3483,7 @@ void Dialog::initMobileTab(QWidget *parent)
     m_companionProgressBar->setRange(0, 100);
     m_companionProgressBar->setValue(0);
     m_companionProgressBar->setVisible(false);
-    m_companionStageLabel = new QLabel(QStringLiteral("Siap — gunakan tombol di bawah untuk menginstal atau memperbarui APK secara manual."), compBox);
+    m_companionStageLabel = new QLabel(compBox);
     m_companionStageLabel->setProperty("role", "hint");
     progRow->addWidget(m_companionProgressBar, 1);
     progRow->addWidget(m_companionStageLabel, 2);
@@ -2990,7 +3491,7 @@ void Dialog::initMobileTab(QWidget *parent)
 
     auto *compBtnRow = new QHBoxLayout();
     compBtnRow->setSpacing(10);
-    m_installCompanionBtn = new QPushButton(QStringLiteral("⬇ Download & Install Companion APK"), compBox);
+    m_installCompanionBtn = new QPushButton(compBox);
     m_installCompanionBtn->setProperty("btnRole", "primary");
     connect(m_installCompanionBtn, &QPushButton::clicked, this, [this]() {
         const QString serial = ui->serialBox->currentText().trimmed();
@@ -2999,10 +3500,10 @@ void Dialog::initMobileTab(QWidget *parent)
         }
     });
 
-    auto *openOverlayBtn = new QPushButton(QStringLiteral("Buka Companion di HP"), compBox);
+    auto *openOverlayBtn = new QPushButton(compBox);
     connect(openOverlayBtn, &QPushButton::clicked, this, &Dialog::openPhoneOverlayApp);
 
-    m_removeLegacyOverlayBtn = new QPushButton(QStringLiteral("Hapus Overlay Lama (v2.1)"), compBox);
+    m_removeLegacyOverlayBtn = new QPushButton(compBox);
     m_removeLegacyOverlayBtn->setProperty("btnRole", "danger");
     m_removeLegacyOverlayBtn->setVisible(false);
     connect(m_removeLegacyOverlayBtn, &QPushButton::clicked, this, [this]() {
@@ -3020,20 +3521,20 @@ void Dialog::initMobileTab(QWidget *parent)
     root->addWidget(compBox);
 
     // === CARD 3: LIVE PHONE HUD CONTROLS & UTILITIES ===
-    auto *hudBox = new QGroupBox(QStringLiteral("Kontrol Live HUD & Utilitas Layar HP"), content);
+    auto *hudBox = new QGroupBox(content);
     auto *hudGrid = new QGridLayout(hudBox);
     hudGrid->setContentsMargins(14, 16, 14, 14);
     hudGrid->setHorizontalSpacing(10);
     hudGrid->setVerticalSpacing(10);
 
-    auto *editOverlayBtn = new QPushButton(QStringLiteral("✎ Live Edit Layout di Layar HP"), hudBox);
+    auto *editOverlayBtn = new QPushButton(hudBox);
     editOverlayBtn->setProperty("btnRole", "success");
     connect(editOverlayBtn, &QPushButton::clicked, this, &Dialog::triggerPhoneOverlayEdit);
 
-    auto *remoteCaptureBtn = new QPushButton(QStringLiteral("🎯 Tangkap Tombol Mac → Kirim ke HP"), hudBox);
+    auto *remoteCaptureBtn = new QPushButton(hudBox);
     connect(remoteCaptureBtn, &QPushButton::clicked, this, &Dialog::startRemoteKeyCaptureForPhone);
 
-    m_showTouchesBtn = new QPushButton(QStringLiteral("Show Taps di HP: OFF"), hudBox);
+    m_showTouchesBtn = new QPushButton(hudBox);
     connect(m_showTouchesBtn, &QPushButton::clicked, this, &Dialog::togglePhoneShowTouches);
 
     hudGrid->addWidget(editOverlayBtn, 0, 0);
@@ -3042,18 +3543,81 @@ void Dialog::initMobileTab(QWidget *parent)
     root->addWidget(hudBox);
 
     // === CARD 4: QUICK SHORTCUT GUIDE ===
-    auto *guideBox = new QGroupBox(QStringLiteral("Panduan Singkat Fitur Native"), content);
+    auto *guideBox = new QGroupBox(content);
     auto *guideLayout = new QVBoxLayout(guideBox);
-    auto *guideText = new QLabel(QStringLiteral(
-        "<b>• Tombol <code>~</code> (Tilde):</b> Masuk / keluar mode kamera 360° &amp; kontrol WASD di layar HP.<br/>"
-        "<b>• Hotkey Mouse Macro:</b> <code>F1</code> Arm/Disarm • <code>F7/F8</code> Ganti Preset • <code>F9</code> Cycle Scope (1x–6x) • <code>-/=</code> Fine-tune Pull.<br/>"
-        "<b>• Mode Auto Hybrid:</b> Otomatis memakai <i>Direct Touch 0-Latency</i> di dalam mode <code>~</code> HP dan <i>macOS Quartz Cursor Fusion</i> di luar mode <code>~</code>.<br/>"
-        "<b>• Native USB Sync (:27199):</b> Geser tombol langsung di HP atau di <i>16:9 Screen Radar</i> → otomatis tersimpan &amp; langsung diterapkan."),
-        guideBox);
+    auto *guideText = new QLabel(guideBox);
     guideText->setWordWrap(true);
     guideText->setProperty("role", "hint");
     guideLayout->addWidget(guideText);
     root->addWidget(guideBox);
+
+    bindI18n([this, docBox, recheckBtn, compBox, optInHint, openOverlayBtn,
+              hudBox, editOverlayBtn, remoteCaptureBtn, guideBox, guideText]() {
+        docBox->setTitle(trPlus(
+            QStringLiteral("Status Koneksi Perangkat (Connection Doctor)"),
+            QStringLiteral("Device Connection Status (Connection Doctor)")));
+        recheckBtn->setText(trPlus(QStringLiteral("↻ Cek Status"), QStringLiteral("↻ Check Status")));
+
+        compBox->setTitle(trPlus(
+            QStringLiteral("QtScrcpy Plus Companion APK (Overlay HUD Android)"),
+            QStringLiteral("QtScrcpy Plus Companion APK (Android Overlay HUD)")));
+        if (m_autoInstallCompanionCheck) {
+            m_autoInstallCompanionCheck->setText(trPlus(
+                QStringLiteral("Unduh && Pasang Otomatis Companion APK (+ Beri Izin Overlay Otomatis) saat ADB terhubung"),
+                QStringLiteral("Auto-Download && Auto-Install Companion APK (+ Auto-Grant Overlay Permission) on ADB connect")));
+        }
+        optInHint->setText(trPlus(
+            QStringLiteral("Bawaan OFF: Aplikasi tidak akan mengunduh atau memasang APK secara otomatis. "
+                           "Jika Companion APK sudah terpasang di HP, layanan HUD & USB Sync (:27199) tetap tersambung otomatis saat Mulai Mirror."),
+            QStringLiteral("Default OFF: The app will not download or install any APK automatically. "
+                           "If Companion APK is already installed on your phone, HUD & USB Sync (:27199) still connect automatically on Start Mirror.")));
+        if (m_companionStageLabel && m_companionProgressBar && !m_companionProgressBar->isVisible()) {
+            m_companionStageLabel->setText(trPlus(
+                QStringLiteral("Siap — gunakan tombol di bawah untuk memasang atau memperbarui APK secara manual."),
+                QStringLiteral("Ready — use the button below to manually install or update the APK.")));
+        }
+        if (m_installCompanionBtn) {
+            m_installCompanionBtn->setText(trPlus(
+                QStringLiteral("⬇ Unduh && Pasang Companion APK"),
+                QStringLiteral("⬇ Download && Install Companion APK")));
+        }
+        openOverlayBtn->setText(trPlus(QStringLiteral("Buka Companion di HP"), QStringLiteral("Open Companion on Phone")));
+        if (m_removeLegacyOverlayBtn) {
+            m_removeLegacyOverlayBtn->setText(trPlus(
+                QStringLiteral("Hapus Overlay Lama (v2.1)"),
+                QStringLiteral("Remove Legacy Overlay (v2.1)")));
+        }
+
+        hudBox->setTitle(trPlus(
+            QStringLiteral("Kontrol Live HUD && Utilitas Layar HP"),
+            QStringLiteral("Live HUD Controls && Phone Utilities")));
+        editOverlayBtn->setText(trPlus(
+            QStringLiteral("✎ Edit Tata Letak Langsung di Layar HP"),
+            QStringLiteral("✎ Live Edit Layout on Phone Screen")));
+        remoteCaptureBtn->setText(trPlus(
+            QStringLiteral("🎯 Tangkap Tombol Mac → Kirim ke HP"),
+            QStringLiteral("🎯 Capture Mac Key → Send to Phone")));
+        if (m_showTouchesBtn) {
+            m_showTouchesBtn->setText(m_showTouchesOn
+                ? trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): ON (Klik Matikan)"),
+                         QStringLiteral("Phone Show Taps: ON (Click to Turn Off)"))
+                : trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): OFF (Klik Nyalakan)"),
+                         QStringLiteral("Phone Show Taps: OFF (Click to Turn On)")));
+        }
+
+        guideBox->setTitle(trPlus(QStringLiteral("Panduan Singkat Fitur Native"), QStringLiteral("Quick Native Feature Guide")));
+        guideText->setText(trPlus(
+            QStringLiteral(
+                "<b>• Tombol <code>~</code> (Tilde):</b> Masuk / keluar mode kamera 360° &amp; kontrol WASD di layar HP.<br/>"
+                "<b>• Hotkey Mouse Macro:</b> <code>F1</code> Aktif/Nonaktif • <code>F7/F8</code> Ganti Preset • <code>F9</code> Ganti Scope (1x–6x) • <code>-/=</code> Atur Halus Tarikan.<br/>"
+                "<b>• Mode Auto Hybrid:</b> Otomatis memakai <i>Sentuhan Langsung 0-Latensi</i> di dalam mode <code>~</code> HP dan <i>macOS Quartz Cursor Fusion</i> di luar mode <code>~</code>.<br/>"
+                "<b>• USB Sync Native (:27199):</b> Geser tombol langsung di HP atau di <i>Radar Layar 16:9</i> → otomatis tersimpan &amp; langsung diterapkan."),
+            QStringLiteral(
+                "<b>• <code>~</code> (Tilde) Key:</b> Enter / exit 360° camera look &amp; WASD movement on your phone screen.<br/>"
+                "<b>• Mouse Macro Hotkeys:</b> <code>F1</code> Arm/Disarm • <code>F7/F8</code> Switch Preset • <code>F9</code> Cycle Scope (1x–6x) • <code>-/=</code> Fine-tune Pull.<br/>"
+                "<b>• Auto Hybrid Mode:</b> Automatically uses <i>Direct 0-Latency Touch</i> inside phone <code>~</code> mode and <i>macOS Quartz Cursor Fusion</i> outside <code>~</code> mode.<br/>"
+                "<b>• Native USB Sync (:27199):</b> Drag keys directly on your phone or in the <i>16:9 Screen Radar</i> → auto-saved &amp; applied live.")));
+    });
 
     root->addStretch();
     scroll->setWidget(content);
@@ -3078,145 +3642,234 @@ void Dialog::initAdvancedTab(QWidget *parent)
 
 void Dialog::setupRichTooltips()
 {
-    auto tip = [](QWidget *w, const QString &html) {
-        if (w) w->setToolTip(html);
+    auto tip = [](QWidget *w, const QString &idHtml, const QString &enHtml) {
+        if (w) w->setToolTip(trPlus(idHtml, enHtml));
     };
 
     // Connection & Device List
-    tip(ui->usbConnectBtn, QStringLiteral(
-        "<b>Sambung Otomatis via USB (Disarankan)</b><br/>"
-        "Mencari perangkat Android yang tercolok kabel USB lalu langsung membuka stream low-latency."));
-    tip(ui->wifiConnectBtn, QStringLiteral(
-        "<b>Sambung via Wi-Fi</b><br/>"
-        "Menghubungkan ke HP lewat jaringan nirkabel (latensi lebih tinggi daripada kabel USB)."));
-    tip(ui->startServerBtn, QStringLiteral(
-        "<b>Mulai Server &amp; Mirroring</b><br/>"
-        "Menjalankan scrcpy-server di perangkat terpilih dan otomatis memuat keymap di dropdown."));
-    tip(ui->stopServerBtn, QStringLiteral(
-        "<b>Hentikan Server Perangkat Terpilih</b><br/>"
-        "Menutup jendela mirror untuk serial perangkat yang sedang dipilih."));
-    tip(ui->stopAllServerBtn, QStringLiteral(
-        "<b>Hentikan Semua Koneksi Mirror</b><br/>"
-        "Menutup seluruh sesi QtScrcpy yang aktif secara bersih."));
-    tip(ui->updateDevice, QStringLiteral(
-        "<b>Refresh Daftar Perangkat ADB</b><br/>"
-        "Memindai ulang HP Android yang terhubung via USB maupun Wi-Fi."));
-    tip(ui->autoUpdatecheckBox, QStringLiteral(
-        "<b>Auto Refresh Perangkat (5 detik)</b><br/>"
-        "Matikan saat bermain game agar tidak ada polling ADB berkala di background."));
-    tip(ui->useSingleModeCheck, QStringLiteral(
-        "<b>Simple Mode</b><br/>"
-        "Menyembunyikan panel pengaturan lengkap agar tampilan lebih ringkas."));
+    tip(ui->usbConnectBtn,
+        QStringLiteral("<b>Sambung Otomatis via USB (Disarankan)</b><br/>"
+                       "Mencari perangkat Android yang tercolok kabel USB lalu langsung membuka sesi latensi rendah."),
+        QStringLiteral("<b>Auto-Connect via USB (Recommended)</b><br/>"
+                       "Detects the USB-connected Android device and immediately starts a low-latency session."));
+    tip(ui->wifiConnectBtn,
+        QStringLiteral("<b>Sambung via Wi-Fi</b><br/>"
+                       "Menghubungkan ke HP lewat jaringan nirkabel (latensi lebih tinggi daripada kabel USB)."),
+        QStringLiteral("<b>Connect via Wi-Fi</b><br/>"
+                       "Connects to the phone over Wi-Fi (higher latency than USB cable)."));
+    tip(ui->startServerBtn,
+        QStringLiteral("<b>Mulai Server &amp; Kontrol/Mirror</b><br/>"
+                       "Menjalankan scrcpy-server pada perangkat terpilih dan otomatis memuat keymap aktif."),
+        QStringLiteral("<b>Start Server &amp; Control/Mirror</b><br/>"
+                       "Launches scrcpy-server on the selected device and automatically loads the active keymap."));
+    tip(ui->stopServerBtn,
+        QStringLiteral("<b>Hentikan Server Perangkat Terpilih</b><br/>"
+                       "Menutup jendela mirror/kontrol untuk serial perangkat yang sedang dipilih."),
+        QStringLiteral("<b>Stop Selected Device Server</b><br/>"
+                       "Closes the mirror/control window for the currently selected device serial."));
+    tip(ui->stopAllServerBtn,
+        QStringLiteral("<b>Hentikan Semua Koneksi</b><br/>"
+                       "Menutup seluruh sesi QtScrcpy Plus yang aktif secara bersih."),
+        QStringLiteral("<b>Stop All Connections</b><br/>"
+                       "Cleanly closes all active QtScrcpy Plus sessions."));
+    tip(ui->updateDevice,
+        QStringLiteral("<b>Segarkan Daftar Perangkat ADB</b><br/>"
+                       "Memindai ulang HP Android yang terhubung via USB maupun Wi-Fi."),
+        QStringLiteral("<b>Refresh ADB Device List</b><br/>"
+                       "Re-scans Android devices connected over USB or Wi-Fi."));
+    tip(ui->autoUpdatecheckBox,
+        QStringLiteral("<b>Auto-Segarkan Perangkat (5 detik)</b><br/>"
+                       "Matikan saat bermain game agar tidak ada polling ADB berkala di latar belakang."),
+        QStringLiteral("<b>Auto-Refresh Devices (5s)</b><br/>"
+                       "Disable while gaming to avoid periodic background ADB polling."));
+    tip(ui->useSingleModeCheck,
+        QStringLiteral("<b>Mode Ringkas</b><br/>"
+                       "Menyembunyikan panel pengaturan lengkap agar tampilan lebih ringkas."),
+        QStringLiteral("<b>Compact Mode</b><br/>"
+                       "Hides the right settings tabs for a smaller sidebar-only window."));
 
     // Stream & Performance Config
-    tip(ui->bitRateEdit, QStringLiteral(
-        "<b>Bitrate Video Stream</b><br/>"
-        "• Mode lihat layar HP saja: <b>100–250 Kbps</b> (super buram, paling ringan di USB).<br/>"
-        "• Mode lihat di layar Mac: <b>2–6 Mbps</b> (gambar tajam)."));
-    tip(ui->bitRateBox, QStringLiteral(
-        "<b>Satuan Bitrate (Kbps / Mbps)</b><br/>"
-        "Gunakan <b>Kbps</b> untuk mode ultra-ringan (100 Kbps) atau <b>Mbps</b> untuk HD."));
-    tip(ui->maxSizeBox, QStringLiteral(
-        "<b>Resolusi Video Maksimal</b><br/>"
-        "<b>640</b> paling enteng untuk CPU/GPU saat kamu hanya melihat layar HP asli.<br/>"
-        "<b>1080 / original</b> lebih tajam untuk dilihat di layar Mac."));
-    tip(ui->decodeModeBox, QStringLiteral(
-        "<b>Mesin Dekoder Video macOS</b><br/>"
-        "Pilih <b>VideoToolbox + Metal (Apple Silicon Only)</b> untuk dekode hardware GPU (CPU nyaris 0%, latensi terendah)."));
-    tip(ui->codecModeBox, QStringLiteral(
-        "<b>Preset Encoder Android</b><br/>"
-        "Biarkan <b>Default (Auto)</b> agar mengikuti bitrate &amp; ukuran manualmu."));
-    tip(ui->lockOrientationBox, QStringLiteral(
-        "<b>Kunci Orientasi Layar</b><br/>"
-        "Biarkan <b>no lock</b> agar otomatis mengikuti rotasi Portrait ↔ Landscape HP."));
+    tip(ui->bitRateEdit,
+        QStringLiteral("<b>Bitrate Video Stream</b><br/>"
+                       "• Mode lihat layar HP saja: <b>100–250 Kbps</b> (super ringan di USB).<br/>"
+                       "• Mode lihat di layar Mac: <b>2–6 Mbps</b> (gambar tajam)."),
+        QStringLiteral("<b>Video Stream Bitrate</b><br/>"
+                       "• Phone-screen gaming: <b>100–250 Kbps</b> (ultra-light USB bandwidth).<br/>"
+                       "• Mac-screen viewing: <b>2–6 Mbps</b> (sharp image quality)."));
+    tip(ui->bitRateBox,
+        QStringLiteral("<b>Satuan Bitrate (Kbps / Mbps)</b><br/>"
+                       "Gunakan <b>Kbps</b> untuk mode ultra-ringan (100 Kbps) atau <b>Mbps</b> untuk HD."),
+        QStringLiteral("<b>Bitrate Unit (Kbps / Mbps)</b><br/>"
+                       "Use <b>Kbps</b> for ultra-light mode (100 Kbps) or <b>Mbps</b> for HD."));
+    tip(ui->maxSizeBox,
+        QStringLiteral("<b>Resolusi Video Maksimal</b><br/>"
+                       "<b>640 / 1280</b> sangat ringan saat bermain sambil melihat layar HP.<br/>"
+                       "<b>1080 / Asli</b> lebih tajam untuk dilihat di layar Mac."),
+        QStringLiteral("<b>Maximum Video Resolution</b><br/>"
+                       "<b>640 / 1280</b> is lightweight when watching the physical phone screen.<br/>"
+                       "<b>1080 / Original</b> is sharper for viewing on the Mac screen."));
+    tip(ui->decodeModeBox,
+        QStringLiteral("<b>Mesin Dekoder Video macOS</b><br/>"
+                       "Pilih <b>VideoToolbox + Metal (Khusus Apple Silicon)</b> untuk dekode hardware GPU (CPU nyaris 0%, latensi terendah)."),
+        QStringLiteral("<b>macOS Video Decoder Engine</b><br/>"
+                       "Choose <b>VideoToolbox + Metal (Apple Silicon Only)</b> for GPU hardware decoding (near-0% CPU, lowest latency)."));
+    tip(ui->codecModeBox,
+        QStringLiteral("<b>Preset Encoder Android</b><br/>"
+                       "Biarkan <b>Bawaan (Otomatis)</b> agar mengikuti bitrate &amp; resolusi manual."),
+        QStringLiteral("<b>Android Encoder Preset</b><br/>"
+                       "Keep <b>Default (Auto)</b> to follow your manual bitrate and resolution."));
+    tip(ui->lockOrientationBox,
+        QStringLiteral("<b>Kunci Orientasi Layar</b><br/>"
+                       "Biarkan <b>Tanpa Kunci</b> agar otomatis mengikuti rotasi Portrait ↔ Landscape HP."),
+        QStringLiteral("<b>Lock Screen Orientation</b><br/>"
+                       "Keep <b>No Lock</b> to automatically follow phone Portrait ↔ Landscape rotation."));
 
     // Keymap controls
-    tip(ui->gameBox, QStringLiteral(
-        "<b>Profil Keymap Aktif (.json)</b><br/>"
-        "Menentukan pemetaan tombol keyboard/mouse ke koordinat sentuhan HP."));
-    tip(ui->refreshGameScriptBtn, QStringLiteral(
-        "<b>Refresh Daftar Keymap</b><br/>"
-        "Memuat ulang daftar file .json dari folder keymap."));
-    tip(ui->applyScriptBtn, QStringLiteral(
-        "<b>Terapkan Keymap Sekarang</b><br/>"
-        "Membaca ulang file JSON aktif dari disk dan langsung menerapkannya tanpa restart stream."));
+    tip(ui->gameBox,
+        QStringLiteral("<b>Profil Keymap Aktif (.json)</b><br/>"
+                       "Menentukan pemetaan tombol keyboard/mouse ke koordinat sentuhan HP."),
+        QStringLiteral("<b>Active Keymap Profile (.json)</b><br/>"
+                       "Defines keyboard/mouse mappings to Android touch coordinates."));
+    tip(ui->refreshGameScriptBtn,
+        QStringLiteral("<b>Segarkan Daftar Keymap</b><br/>"
+                       "Memuat ulang daftar file .json dari folder keymap."),
+        QStringLiteral("<b>Refresh Keymap List</b><br/>"
+                       "Reloads .json files from the keymap directory."));
+    tip(ui->applyScriptBtn,
+        QStringLiteral("<b>Terapkan Keymap Sekarang</b><br/>"
+                       "Membaca ulang file JSON aktif dari disk dan langsung menerapkannya tanpa restart stream."),
+        QStringLiteral("<b>Apply Keymap Now</b><br/>"
+                       "Reloads the active JSON profile from disk and applies it live without restarting the stream."));
 
     // Checkboxes
-    tip(ui->fpsCheck, QStringLiteral(
-        "<b>Tampilkan Penghitung FPS</b><br/>"
-        "Disarankan <b>OFF</b> saat gaming agar tidak menambah beban gambar overlay di Qt."));
-    tip(ui->alwaysTopCheck, QStringLiteral(
-        "<b>Jendela Selalu di Atas (Always on Top)</b><br/>"
-        "Membuat jendela mirror mengambang di atas aplikasi lain."));
-    tip(ui->closeScreenCheck, QStringLiteral(
-        "<b>Matikan Layar HP Otomatis</b><br/>"
-        "<b>OFF</b> jika kamu bermain sambil melihat layar HP asli!"));
-    tip(ui->notDisplayCheck, QStringLiteral(
-        "<b>Rekam di Background (Tanpa Menampilkan Video)</b><br/>"
-        "Merekam layar HP langsung ke file tanpa membuka jendela tampilan mirror."));
-    tip(ui->showToolbar, QStringLiteral(
-        "<b>Tampilkan Toolbar Samping Mirror</b><br/>"
-        "Menampilkan bilah kontrol cepat (Home, Back, Screenshot, Mouse Macro) di samping jendela mirror."));
-    tip(ui->useReverseCheck, QStringLiteral(
-        "<b>Reverse Connection</b><br/>"
-        "Gunakan adb reverse jika tunnel forward bermasalah (default OFF sudah optimal di USB)."));
-    tip(ui->recordScreenCheck, QStringLiteral(
-        "<b>Rekam Layar</b><br/>"
-        "Disarankan <b>OFF</b> saat gaming agar tidak menambah beban I/O disk."));
+    tip(ui->fpsCheck,
+        QStringLiteral("<b>Tampilkan Overlay FPS</b><br/>"
+                       "Disarankan <b>OFF</b> saat gaming agar tidak menambah beban gambar overlay di Qt."),
+        QStringLiteral("<b>Show FPS Counter Overlay</b><br/>"
+                       "Recommended <b>OFF</b> while gaming to avoid extra Qt overlay rendering."));
+    tip(ui->alwaysTopCheck,
+        QStringLiteral("<b>Jendela Selalu di Atas (Always on Top)</b><br/>"
+                       "Membuat jendela mirror/kontrol mengambang di atas aplikasi lain."),
+        QStringLiteral("<b>Always on Top Window</b><br/>"
+                       "Keeps the mirror/control window floating above other windows."));
+    tip(ui->closeScreenCheck,
+        QStringLiteral("<b>Matikan Layar HP Otomatis</b><br/>"
+                       "<b>OFF</b> jika kamu bermain sambil melihat layar HP asli!"),
+        QStringLiteral("<b>Auto Turn Off Phone Screen</b><br/>"
+                       "Keep <b>OFF</b> if you play while watching the physical phone screen!"));
+    tip(ui->notDisplayCheck,
+        QStringLiteral("<b>Rekam di Latar Belakang (Tanpa Video)</b><br/>"
+                       "Merekam layar HP langsung ke file tanpa membuka jendela tampilan mirror."),
+        QStringLiteral("<b>Record in Background (No Display)</b><br/>"
+                       "Records the phone screen directly to a file without opening a mirror window."));
+    tip(ui->showToolbar,
+        QStringLiteral("<b>Tampilkan Toolbar Samping Mirror</b><br/>"
+                       "Menampilkan bilah kontrol cepat (Beranda, Kembali, Tangkapan Layar, Mouse Macro) di samping jendela mirror."),
+        QStringLiteral("<b>Show Side Mirror Toolbar</b><br/>"
+                       "Displays quick control buttons (Home, Back, Screenshot, Mouse Macro) beside the mirror window."));
+    tip(ui->useReverseCheck,
+        QStringLiteral("<b>Koneksi Reverse (ADB Reverse)</b><br/>"
+                       "Gunakan adb reverse jika tunnel forward bermasalah (bawaan OFF sudah optimal di USB)."),
+        QStringLiteral("<b>Reverse Connection (ADB Reverse)</b><br/>"
+                       "Use adb reverse if forward tunneling has issues (default OFF is optimal on USB)."));
+    tip(ui->recordScreenCheck,
+        QStringLiteral("<b>Rekam Layar</b><br/>"
+                       "Disarankan <b>OFF</b> saat gaming agar tidak menambah beban I/O disk."),
+        QStringLiteral("<b>Record Screen</b><br/>"
+                       "Recommended <b>OFF</b> while gaming to avoid extra disk I/O."));
 
     // ADB controls
-    tip(ui->adbCommandEdt, QStringLiteral(
-        "<b>Perintah ADB Kustom</b><br/>"
-        "Jalankan perintah ADB langsung ke perangkat (contoh: <code>shell wm size</code>)."));
-    tip(ui->adbCommandBtn, QStringLiteral(
-        "<b>Eksekusi Perintah ADB</b><br/>"
-        "Menjalankan teks perintah di kotak sebelah kiri."));
-    tip(ui->stopAdbBtn, QStringLiteral(
-        "<b>Hentikan Proses ADB</b><br/>"
-        "Mematikan perintah ADB yang sedang berjalan."));
-    tip(ui->clearOut, QStringLiteral(
-        "<b>Bersihkan Log</b><br/>"
-        "Menghapus seluruh isi kotak konsol log di bawah."));
+    tip(ui->adbCommandEdt,
+        QStringLiteral("<b>Perintah ADB Kustom</b><br/>"
+                       "Jalankan perintah ADB langsung ke perangkat (contoh: <code>shell wm size</code>)."),
+        QStringLiteral("<b>Custom ADB Command</b><br/>"
+                       "Run an ADB command directly on the device (e.g. <code>shell wm size</code>)."));
+    tip(ui->adbCommandBtn,
+        QStringLiteral("<b>Eksekusi Perintah ADB</b><br/>"
+                       "Menjalankan teks perintah di kotak sebelah kiri."),
+        QStringLiteral("<b>Run ADB Command</b><br/>"
+                       "Executes the command typed in the input field."));
+    tip(ui->stopAdbBtn,
+        QStringLiteral("<b>Hentikan Proses ADB</b><br/>"
+                       "Mematikan perintah ADB yang sedang berjalan."),
+        QStringLiteral("<b>Stop ADB Process</b><br/>"
+                       "Terminates the currently running ADB command."));
+    tip(ui->clearOut,
+        QStringLiteral("<b>Bersihkan Log</b><br/>"
+                       "Menghapus seluruh isi kotak konsol log di bawah."),
+        QStringLiteral("<b>Clear Log</b><br/>"
+                       "Clears all text from the activity log console below."));
 
     // Advanced Config tooltips
-    tip(m_configMaxFpsSpin, QStringLiteral(
-        "<b>Batas FPS Maksimal Stream (Android 10+)</b><br/>"
-        "Setel <b>60</b> agar gerakan stream halus tanpa patah-patah (0 = tanpa batas)."));
-    tip(m_configRenderExpiredCheck, QStringLiteral(
-        "<b>Render Frame Kedaluwarsa</b><br/>"
-        "<b>WAJIB OFF</b> untuk latensi terendah — frame lama langsung dilewati tanpa antre."));
-    tip(m_configAdbPathEdit, QStringLiteral(
-        "<b>Path Binary ADB Kustom</b><br/>"
-        "Arahkan ke Android SDK Platform-Tools ADB terbaru (arm64 native) agar koneksi USB paling stabil."));
+    tip(m_configMaxFpsSpin,
+        QStringLiteral("<b>Batas FPS Maksimal Stream (Android 10+)</b><br/>"
+                       "Setel <b>30</b> atau <b>60</b> agar gerakan stream halus (0 = tanpa batas)."),
+        QStringLiteral("<b>Max Stream FPS Cap (Android 10+)</b><br/>"
+                       "Set to <b>30</b> or <b>60</b> for steady frame pacing (0 = unlimited)."));
+    tip(m_configRenderExpiredCheck,
+        QStringLiteral("<b>Render Frame Kedaluwarsa</b><br/>"
+                       "<b>WAJIB OFF</b> untuk latensi terendah — frame lama langsung dilewati tanpa antre."),
+        QStringLiteral("<b>Render Expired Frames</b><br/>"
+                       "<b>Keep OFF</b> for lowest latency — stale frames are dropped instead of queued."));
+    tip(m_configAdbPathEdit,
+        QStringLiteral("<b>Path Binary ADB Kustom</b><br/>"
+                       "Arahkan ke Android SDK Platform-Tools ADB terbaru (arm64 native) agar koneksi USB paling stabil."),
+        QStringLiteral("<b>Custom ADB Binary Path</b><br/>"
+                       "Point to the latest Android SDK Platform-Tools ADB (native arm64) for maximum USB stability."));
 
-    // Emulator Pro Tab tooltips
-    tip(m_sensXSpin, QStringLiteral(
-        "<b>Sensitivitas Horizontal (speedRatioX)</b><br/>"
-        "Angka lebih <b>kecil</b> = putaran kiri/kanan lebih <b>cepat</b>.<br/>"
-        "Angka lebih <b>besar</b> = putaran lebih <b>halus &amp; presisi</b>."));
-    tip(m_sensYSpin, QStringLiteral(
-        "<b>Sensitivitas Vertikal (speedRatioY)</b><br/>"
-        "Mengatur kecepatan gerak kamera atas/bawah di mode <code>~</code>."));
-    tip(m_anchorXSpin, QStringLiteral(
-        "<b>Titik Awal Jari Kamera X (0.35–0.90)</b><br/>"
-        "Posisi horizontal jari virtual di sisi kanan layar HP. Disarankan <b>0.60–0.68</b>."));
-    tip(m_anchorYSpin, QStringLiteral(
-        "<b>Titik Awal Jari Kamera Y (0.15–0.85)</b><br/>"
-        "Posisi vertikal jari virtual kamera di area kosong layar HP."));
-    tip(m_wasdLeftSpin, QStringLiteral("<b>Jarak Geser Kiri (A)</b> dalam rasio lebar layar (contoh: 0.10)."));
-    tip(m_wasdRightSpin, QStringLiteral("<b>Jarak Geser Kanan (D)</b> dalam rasio lebar layar (contoh: 0.10)."));
-    tip(m_wasdUpSpin, QStringLiteral("<b>Jarak Geser Atas (W)</b> dalam rasio tinggi layar (0.18–0.22 memudahkan lari/sprint)."));
-    tip(m_wasdDownSpin, QStringLiteral("<b>Jarak Geser Bawah (S)</b> dalam rasio tinggi layar (contoh: 0.18)."));
-    tip(m_mouseLinearBtn, QStringLiteral(
-        "<b>Akselerasi Mouse macOS (Pointer Acceleration)</b><br/>"
-        "Matikan akselerasi (<b>Linear 1:1</b>) agar kecepatan geser mouse selalu konsisten seperti di Windows/emulator."));
-    tip(m_showTouchesBtn, QStringLiteral(
-        "<b>Indikator Titik Sentuh Android (Show Taps)</b><br/>"
-        "Menampilkan titik putih di layar HP setiap kali sentuhan dikirim — berguna untuk mengecek akurasi posisi tombol."));
+    // Keymap & Mouse tooltips
+    tip(m_sensXSpin,
+        QStringLiteral("<b>Sensitivitas Horizontal (speedRatioX)</b><br/>"
+                       "Angka lebih <b>kecil</b> = putaran kiri/kanan lebih <b>cepat</b>.<br/>"
+                       "Angka lebih <b>besar</b> = putaran lebih <b>halus &amp; presisi</b>."),
+        QStringLiteral("<b>Horizontal Sensitivity (speedRatioX)</b><br/>"
+                       "<b>Smaller</b> value = <b>faster</b> left/right turn.<br/>"
+                       "<b>Larger</b> value = <b>smoother &amp; finer</b> aim."));
+    tip(m_sensYSpin,
+        QStringLiteral("<b>Sensitivitas Vertikal (speedRatioY)</b><br/>"
+                       "Mengatur kecepatan gerak kamera atas/bawah di mode <code>~</code>."),
+        QStringLiteral("<b>Vertical Sensitivity (speedRatioY)</b><br/>"
+                       "Controls vertical camera speed while in <code>~</code> mode."));
+    tip(m_anchorXSpin,
+        QStringLiteral("<b>Titik Awal Jari Kamera X (0.35–0.90)</b><br/>"
+                       "Posisi horizontal jari virtual di sisi kanan layar HP. Disarankan <b>0.60–0.68</b>."),
+        QStringLiteral("<b>Camera Finger Anchor X (0.35–0.90)</b><br/>"
+                       "Horizontal position of the virtual camera finger on the right side of the screen. Recommended: <b>0.60–0.68</b>."));
+    tip(m_anchorYSpin,
+        QStringLiteral("<b>Titik Awal Jari Kamera Y (0.15–0.85)</b><br/>"
+                       "Posisi vertikal jari virtual kamera di area kosong layar HP."),
+        QStringLiteral("<b>Camera Finger Anchor Y (0.15–0.85)</b><br/>"
+                       "Vertical position of the virtual camera finger on an open area of the screen."));
+    tip(m_wasdLeftSpin,
+        QStringLiteral("<b>Jarak Geser Kiri (A)</b> dalam rasio lebar layar (contoh: 0.10)."),
+        QStringLiteral("<b>Left Offset (A)</b> as a fraction of screen width (e.g. 0.10)."));
+    tip(m_wasdRightSpin,
+        QStringLiteral("<b>Jarak Geser Kanan (D)</b> dalam rasio lebar layar (contoh: 0.10)."),
+        QStringLiteral("<b>Right Offset (D)</b> as a fraction of screen width (e.g. 0.10)."));
+    tip(m_wasdUpSpin,
+        QStringLiteral("<b>Jarak Geser Atas (W)</b> dalam rasio tinggi layar (0.18–0.22 memudahkan lari/sprint)."),
+        QStringLiteral("<b>Up Offset (W)</b> as a fraction of screen height (0.18–0.22 helps trigger sprint)."));
+    tip(m_wasdDownSpin,
+        QStringLiteral("<b>Jarak Geser Bawah (S)</b> dalam rasio tinggi layar (contoh: 0.18)."),
+        QStringLiteral("<b>Down Offset (S)</b> as a fraction of screen height (e.g. 0.18)."));
+    tip(m_mouseLinearBtn,
+        QStringLiteral("<b>Akselerasi Mouse macOS (Pointer Acceleration)</b><br/>"
+                       "Matikan akselerasi (<b>Linear 1:1</b>) agar kecepatan geser mouse selalu konsisten seperti di Windows/emulator."),
+        QStringLiteral("<b>macOS Mouse Acceleration (Pointer Acceleration)</b><br/>"
+                       "Disable acceleration (<b>Linear 1:1</b>) for consistent raw pointer movement like Windows/emulators."));
+    tip(m_showTouchesBtn,
+        QStringLiteral("<b>Indikator Titik Sentuh Android (Show Taps)</b><br/>"
+                       "Menampilkan titik putih di layar HP setiap kali sentuhan dikirim — berguna untuk mengecek akurasi posisi tombol."),
+        QStringLiteral("<b>Android Touch Indicator (Show Taps)</b><br/>"
+                       "Shows a white dot on the phone screen for each touch event — useful to verify key alignment."));
 }
 
 void Dialog::applyUltraSmoothPhonePreset()
 {
+    if (m_noVideoCheck && m_noVideoCheck->isChecked()) {
+        m_noVideoCheck->setChecked(false);
+        updateVideoSourceUi();
+    }
     ui->codecModeBox->setCurrentIndex(0);
     ui->maxSizeBox->setCurrentIndex(3); // 1280 fine touch-coordinate grid
     ui->bitRateEdit->setText(QStringLiteral("100"));
@@ -3231,13 +3884,19 @@ void Dialog::applyUltraSmoothPhonePreset()
 #endif
     if (m_configMaxFpsSpin) m_configMaxFpsSpin->setValue(30);
     if (m_configRenderExpiredCheck) m_configRenderExpiredCheck->setChecked(false);
-    saveAdvancedConfig();
+    saveAdvancedConfig(true);
     updateBootConfig(false);
-    outLog(QStringLiteral("[Preset] Mode Layar HP Realtime 0-Latency aktif: 1280 Touch-Grid, 100 Kbps Buram, 30 FPS, VideoToolbox+Metal, ShowFPS OFF."));
+    outLog(trPlus(
+        QStringLiteral("[Preset] Mode Layar HP Realtime 0-Latensi aktif: 1280 Touch-Grid, 100 Kbps, 30 FPS, VideoToolbox+Metal, Overlay FPS OFF."),
+        QStringLiteral("[Preset] Realtime 0-Latency Phone Screen Mode applied: 1280 Touch-Grid, 100 Kbps, 30 FPS, VideoToolbox+Metal, Show FPS OFF.")));
 }
 
 void Dialog::applyHdMirrorPreset()
 {
+    if (m_noVideoCheck && m_noVideoCheck->isChecked()) {
+        m_noVideoCheck->setChecked(false);
+        updateVideoSourceUi();
+    }
     ui->codecModeBox->setCurrentIndex(0);
     ui->maxSizeBox->setCurrentIndex(2); // 1080
     ui->bitRateEdit->setText(QStringLiteral("4"));
@@ -3250,9 +3909,11 @@ void Dialog::applyHdMirrorPreset()
 #endif
     if (m_configMaxFpsSpin) m_configMaxFpsSpin->setValue(60);
     if (m_configRenderExpiredCheck) m_configRenderExpiredCheck->setChecked(false);
-    saveAdvancedConfig();
+    saveAdvancedConfig(true);
     updateBootConfig(false);
-    outLog(QStringLiteral("[Preset] Mode HD 1080p aktif: 1080p, 4 Mbps, 60 FPS, VideoToolbox+Metal."));
+    outLog(trPlus(
+        QStringLiteral("[Preset] Mode HD 1080p aktif: 1080p, 4 Mbps, 60 FPS, VideoToolbox+Metal."),
+        QStringLiteral("[Preset] HD 1080p Mode applied: 1080p, 4 Mbps, 60 FPS, VideoToolbox+Metal.")));
 }
 
 void Dialog::loadKeymapTuningFromJson()
@@ -3260,7 +3921,9 @@ void Dialog::loadKeymapTuningFromJson()
     if (!m_sensXSpin || !ui->gameBox) return;
     const QString fileName = ui->gameBox->currentText().trimmed();
     if (fileName.isEmpty()) {
-        if (m_keymapFileBadge) m_keymapFileBadge->setText(QStringLiteral("Keymap aktif: -"));
+        if (m_keymapFileBadge) {
+            m_keymapFileBadge->setText(trPlus(QStringLiteral("Keymap aktif: -"), QStringLiteral("Active keymap: -")));
+        }
         return;
     }
     if (m_keymapFileBadge) m_keymapFileBadge->setText(QStringLiteral("Keymap: ") + fileName);
@@ -3361,8 +4024,10 @@ void Dialog::refreshMacMouseLinearButton()
     const QString out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
     const bool isLinear = (out == QStringLiteral("1") || out.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0);
     m_mouseLinearBtn->setText(isLinear
-        ? QStringLiteral("Akselerasi Mouse macOS: MATI (Linear 1:1 ✓)")
-        : QStringLiteral("Akselerasi Mouse macOS: AKTIF (Klik Matikan)"));
+        ? trPlus(QStringLiteral("Akselerasi Mouse macOS: MATI (Linear 1:1 ✓)"),
+                 QStringLiteral("macOS Mouse Accel: OFF (Linear 1:1 ✓)"))
+        : trPlus(QStringLiteral("Akselerasi Mouse macOS: AKTIF (Klik Matikan)"),
+                 QStringLiteral("macOS Mouse Accel: ON (Click to Disable)")));
 #else
     m_mouseLinearBtn->setVisible(false);
 #endif
@@ -3395,8 +4060,10 @@ void Dialog::togglePhoneShowTouches()
                                      QStringLiteral("show_touches"), m_showTouchesOn ? QStringLiteral("1") : QStringLiteral("0")});
     if (m_showTouchesBtn) {
         m_showTouchesBtn->setText(m_showTouchesOn
-            ? QStringLiteral("Show Taps di HP: ON (Klik Matikan)")
-            : QStringLiteral("Show Taps di HP: OFF (Klik Nyalakan)"));
+            ? trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): ON (Klik Matikan)"),
+                     QStringLiteral("Phone Show Taps: ON (Click to Turn Off)"))
+            : trPlus(QStringLiteral("Sentuhan Layar HP (Show Taps): OFF (Klik Nyalakan)"),
+                     QStringLiteral("Phone Show Taps: OFF (Click to Turn On)")));
     }
     outLog(QStringLiteral("[HP] Show Taps diubah ke: %1").arg(m_showTouchesOn ? QStringLiteral("ON") : QStringLiteral("OFF")));
 }
@@ -3514,8 +4181,8 @@ void Dialog::setupRecoilAndCompanionIntegration()
         }
         if (m_menuArmAction) {
             m_menuArmAction->setText(snap.armed
-                ? QStringLiteral("■ Disarm Mouse Macro (F1)")
-                : QStringLiteral("⚡ Arm Mouse Macro (F1)"));
+                ? trPlus(QStringLiteral("■ Nonaktifkan Mouse Macro (F1)"), QStringLiteral("■ Disarm Mouse Macro (F1)"))
+                : trPlus(QStringLiteral("⚡ Aktifkan Mouse Macro (F1)"), QStringLiteral("⚡ Arm Mouse Macro (F1)")));
         }
         if (m_overlayBridge && m_overlayBridge->isConnected()) {
             m_overlayBridge->broadcastRecoilTelemetry(
@@ -3543,7 +4210,7 @@ void Dialog::setupRecoilAndCompanionIntegration()
                 m_companionInstalled = installed;
                 m_companionVerText = installed
                     ? QStringLiteral("v%1 (%2)").arg(verName.isEmpty() ? QStringLiteral("1.0.0") : verName).arg(verCode)
-                    : QStringLiteral("Belum Terpasang");
+                    : QString();
                 if (m_removeLegacyOverlayBtn) {
                     m_removeLegacyOverlayBtn->setVisible(legacyDetected);
                 }
@@ -3757,11 +4424,11 @@ void Dialog::refreshKeymapNodesTable()
             modeColor = QColor(QStringLiteral("#A78BFA"));
         } else if (type == QStringLiteral("KMT_DRAG")) {
             modeCode = QStringLiteral("DRAG");
-            modeLabel = QStringLiteral("↗ Swipe/Drag");
+            modeLabel = trPlus(QStringLiteral("↗ Geser/Drag"), QStringLiteral("↗ Swipe/Drag"));
             modeColor = QColor(QStringLiteral("#FBBF24"));
         } else if (switchMap) {
             modeCode = QStringLiteral("SWITCH");
-            modeLabel = QStringLiteral("⇄ Toggle Kursor");
+            modeLabel = trPlus(QStringLiteral("⇄ Alihkan Kursor"), QStringLiteral("⇄ Toggle Cursor"));
             modeColor = QColor(QStringLiteral("#34D399"));
         }
 
@@ -3825,8 +4492,8 @@ void Dialog::refreshKeymapNodesTable()
 
     if (m_kmCountBadge) {
         m_kmCountBadge->setText((shownButtons == totalButtons)
-            ? QStringLiteral("%1 Tombol Aktif").arg(totalButtons)
-            : QStringLiteral("%1 / %2 Tombol").arg(shownButtons).arg(totalButtons));
+            ? trPlus(QStringLiteral("%1 Tombol Aktif"), QStringLiteral("%1 Active Keys")).arg(totalButtons)
+            : trPlus(QStringLiteral("%1 / %2 Tombol"), QStringLiteral("%1 / %2 Keys")).arg(shownButtons).arg(totalButtons));
     }
     if (m_keymapRadar) {
         m_keymapRadar->setSteerWheel(hasSteer, steerCenter, steerRx, steerRy);
@@ -4061,18 +4728,18 @@ void Dialog::updateConnectionDoctorBadges()
     const QString serial = ui->serialBox ? ui->serialBox->currentText().trimmed() : QString();
     if (m_doctorAdbBadge) {
         m_doctorAdbBadge->setText(serial.isEmpty()
-            ? QStringLiteral("ADB: Tidak Ada Perangkat")
+            ? trPlus(QStringLiteral("ADB: Tidak Ada Perangkat"), QStringLiteral("ADB: No Device"))
             : QStringLiteral("ADB: %1 ✓").arg(serial));
     }
     if (m_doctorCompanionBadge) {
         m_doctorCompanionBadge->setText(m_companionInstalled
             ? QStringLiteral("Companion: %1 ✓").arg(m_companionVerText)
-            : QStringLiteral("Companion: Belum Terpasang"));
+            : trPlus(QStringLiteral("Companion: Belum Terpasang"), QStringLiteral("Companion: Not Installed")));
     }
     if (m_doctorTunnelBadge) {
         const bool synced = (m_overlayBridge && m_overlayBridge->isConnected());
         m_doctorTunnelBadge->setText(synced
-            ? QStringLiteral("USB Sync :27199: Terhubung ✓")
+            ? trPlus(QStringLiteral("USB Sync :27199: Terhubung ✓"), QStringLiteral("USB Sync :27199: Connected ✓"))
             : QStringLiteral("USB Sync :27199: Standby"));
     }
 }
@@ -4090,47 +4757,71 @@ void Dialog::setupApplicationMenuBar()
 #endif
 
     QMenu *macroMenu = m_appMenuBar->addMenu(QStringLiteral("Mouse Macro"));
-    QAction *openTabAct = macroMenu->addAction(QStringLiteral("⚡ Buka Tab Mouse Macro"));
+    QAction *openTabAct = macroMenu->addAction(QString());
     openTabAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+R")));
     connect(openTabAct, &QAction::triggered, this, [this]() { openNrtuiStudio(false); });
 
-    QAction *popOutAct = macroMenu->addAction(QStringLiteral("⧉ Pop-Out Jendela Mouse Macro"));
+    QAction *popOutAct = macroMenu->addAction(QString());
     popOutAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+R")));
     connect(popOutAct, &QAction::triggered, this, [this]() { openNrtuiStudio(true); });
 
     macroMenu->addSeparator();
-    m_menuArmAction = macroMenu->addAction(QStringLiteral("⚡ Arm Mouse Macro (F1)"));
+    m_menuArmAction = macroMenu->addAction(QString());
     connect(m_menuArmAction, &QAction::triggered, this, []() {
         Recoil::RecoilEngine::instance().toggleArmed();
     });
 
-    QAction *scopeAct = macroMenu->addAction(QStringLiteral("Cycle Scope Multiplier 1x–6x (F9)"));
+    QAction *scopeAct = macroMenu->addAction(QString());
     connect(scopeAct, &QAction::triggered, this, []() {
         Recoil::RecoilEngine::instance().cycleScope();
     });
 
-    QAction *hudAct = macroMenu->addAction(QStringLiteral("Toggle In-Game Tactical Mini-HUD"));
+    QAction *hudAct = macroMenu->addAction(QString());
     connect(hudAct, &QAction::triggered, this, []() {
         auto &eng = Recoil::RecoilEngine::instance();
         eng.setShowMiniHud(!eng.showMiniHud());
     });
 
     QMenu *compMenu = m_appMenuBar->addMenu(QStringLiteral("Companion HUD"));
-    QAction *instCompAct = compMenu->addAction(QStringLiteral("⬇ Download & Install Companion APK (ADB)"));
+    QAction *instCompAct = compMenu->addAction(QString());
     connect(instCompAct, &QAction::triggered, this, [this]() {
         const QString serial = ui->serialBox ? ui->serialBox->currentText().trimmed() : QString();
         if (m_companionInstaller) m_companionInstaller->installOrUpdateCompanion(serial, true);
     });
-    QAction *openCompAct = compMenu->addAction(QStringLiteral("Buka Companion App di HP"));
+    QAction *openCompAct = compMenu->addAction(QString());
     connect(openCompAct, &QAction::triggered, this, &Dialog::openPhoneOverlayApp);
-    QAction *editCompAct = compMenu->addAction(QStringLiteral("✎ Live Edit Keymap di Layar HP"));
+    QAction *editCompAct = compMenu->addAction(QString());
     connect(editCompAct, &QAction::triggered, this, &Dialog::triggerPhoneOverlayEdit);
 
     QMenu *helpMenu = m_appMenuBar->addMenu(QStringLiteral("QtScrcpy Plus"));
-    QAction *showHubAct = helpMenu->addAction(QStringLiteral("Tampilkan Studio Hub Utama"));
+    QAction *showHubAct = helpMenu->addAction(QString());
     connect(showHubAct, &QAction::triggered, this, &Dialog::bringToFront);
-    QAction *aboutAct = helpMenu->addAction(QStringLiteral("About QtScrcpy Plus & Check Updates..."));
+    QAction *aboutAct = helpMenu->addAction(QString());
     connect(aboutAct, &QAction::triggered, this, &Dialog::showAboutAndUpdateDialog);
+
+    bindI18n([this, macroMenu, openTabAct, popOutAct, scopeAct, hudAct,
+              compMenu, instCompAct, openCompAct, editCompAct, helpMenu, showHubAct, aboutAct]() {
+        macroMenu->setTitle(QStringLiteral("Mouse Macro"));
+        openTabAct->setText(trPlus(QStringLiteral("⚡ Buka Tab Mouse Macro"), QStringLiteral("⚡ Open Mouse Macro Tab")));
+        popOutAct->setText(trPlus(QStringLiteral("⧉ Pop-Out Jendela Mouse Macro"), QStringLiteral("⧉ Pop-Out Mouse Macro Window")));
+        if (m_menuArmAction) {
+            const bool armed = Recoil::RecoilEngine::instance().isArmed();
+            m_menuArmAction->setText(armed
+                ? trPlus(QStringLiteral("■ Nonaktifkan Mouse Macro (F1)"), QStringLiteral("■ Disarm Mouse Macro (F1)"))
+                : trPlus(QStringLiteral("⚡ Aktifkan Mouse Macro (F1)"), QStringLiteral("⚡ Arm Mouse Macro (F1)")));
+        }
+        scopeAct->setText(trPlus(QStringLiteral("Ganti Pengali Scope 1x–6x (F9)"), QStringLiteral("Cycle Scope Multiplier 1x–6x (F9)")));
+        hudAct->setText(trPlus(QStringLiteral("Tampilkan / Sembunyikan Mini-HUD Taktis"), QStringLiteral("Toggle In-Game Tactical Mini-HUD")));
+
+        compMenu->setTitle(QStringLiteral("Companion HUD"));
+        instCompAct->setText(trPlus(QStringLiteral("⬇ Unduh && Pasang Companion APK (ADB)"), QStringLiteral("⬇ Download && Install Companion APK (ADB)")));
+        openCompAct->setText(trPlus(QStringLiteral("Buka Aplikasi Companion di HP"), QStringLiteral("Open Companion App on Phone")));
+        editCompAct->setText(trPlus(QStringLiteral("✎ Edit Langsung Keymap di Layar HP"), QStringLiteral("✎ Live Edit Keymap on Phone Screen")));
+
+        helpMenu->setTitle(QStringLiteral("QtScrcpy Plus"));
+        showHubAct->setText(trPlus(QStringLiteral("Tampilkan Studio Hub Utama"), QStringLiteral("Show Main Studio Hub")));
+        aboutAct->setText(trPlus(QStringLiteral("Tentang QtScrcpy Plus && Cek Pembaruan..."), QStringLiteral("About QtScrcpy Plus && Check Updates...")));
+    });
 }
 
 void Dialog::openNrtuiStudio(bool popOut)
@@ -4171,7 +4862,6 @@ void Dialog::openNrtuiStudio(bool popOut)
 
     auto *win = new QDialog(nullptr, Qt::Window);
     win->setAttribute(Qt::WA_DeleteOnClose);
-    win->setWindowTitle(QStringLiteral("QtScrcpy Plus — ⚡ Mouse Macro"));
     win->resize(1020, 620);
 
     auto *vlay = new QVBoxLayout(win);
@@ -4179,19 +4869,27 @@ void Dialog::openNrtuiStudio(bool popOut)
     vlay->setSpacing(6);
 
     auto *optRow = new QHBoxLayout();
-    auto *topCheck = new QCheckBox(QStringLiteral("Selalu di Atas (Always on Top)"), win);
+    auto *topCheck = new QCheckBox(win);
     connect(topCheck, &QCheckBox::toggled, win, [win](bool on) {
         win->setWindowFlag(Qt::WindowStaysOnTopHint, on);
         win->show();
         win->raise();
     });
-    auto *dockBtn = new QPushButton(QStringLiteral("↙ Kembalikan ke Tab Utama"), win);
+    auto *dockBtn = new QPushButton(win);
     dockBtn->setProperty("btnRole", "chip");
     connect(dockBtn, &QPushButton::clicked, win, &QDialog::close);
     optRow->addWidget(topCheck);
     optRow->addStretch();
     optRow->addWidget(dockBtn);
     vlay->addLayout(optRow);
+
+    auto updatePopOutTexts = [win, topCheck, dockBtn]() {
+        win->setWindowTitle(QStringLiteral("QtScrcpy Plus — ⚡ Mouse Macro"));
+        topCheck->setText(trPlus(QStringLiteral("Selalu di Atas (Always on Top)"), QStringLiteral("Always on Top")));
+        dockBtn->setText(trPlus(QStringLiteral("↙ Kembalikan ke Tab Utama"), QStringLiteral("↙ Dock Back to Main Tab")));
+    };
+    updatePopOutTexts();
+    connect(&AppI18n::instance(), &AppI18n::languageChanged, win, updatePopOutTexts);
 
     m_recoilStudio->setParent(win);
     m_recoilStudio->setPoppedOutState(true);
@@ -4224,8 +4922,10 @@ void Dialog::showAboutAndUpdateDialog()
 {
     auto *dlg = new QDialog(this);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
-    dlg->setWindowTitle(QStringLiteral("About & Update Center — QtScrcpy Plus"));
-    dlg->setMinimumWidth(470);
+    dlg->setWindowTitle(trPlus(
+        QStringLiteral("Tentang & Pusat Pembaruan — QtScrcpy Plus"),
+        QStringLiteral("About & Update Center — QtScrcpy Plus")));
+    dlg->setMinimumWidth(480);
 
     auto *lay = new QVBoxLayout(dlg);
     lay->setContentsMargins(20, 18, 20, 18);
@@ -4240,58 +4940,81 @@ void Dialog::showAboutAndUpdateDialog()
     auto *tCol = new QVBoxLayout();
     auto *tLbl = new QLabel(QStringLiteral("QtScrcpy Plus v%1").arg(QCoreApplication::applicationVersion()), dlg);
     tLbl->setProperty("role", "title");
-    auto *sLbl = new QLabel(QStringLiteral("Crafted by xDiego1st • All-in-One Android Gaming & Mouse Macro Hub"), dlg);
+    auto *sLbl = new QLabel(trPlus(
+        QStringLiteral("Dirancang oleh xDiego1st • Pusat Gaming Android & Mouse Macro All-in-One"),
+        QStringLiteral("Crafted by xDiego1st • All-in-One Android Gaming & Mouse Macro Hub")), dlg);
     sLbl->setProperty("role", "subtitle");
     tCol->addWidget(tLbl);
     tCol->addWidget(sLbl);
     headRow->addLayout(tCol, 1);
     lay->addLayout(headRow);
 
-    auto *infoLbl = new QLabel(QStringLiteral(
-        "<b>Ekosistem Terpadu v1.2.0:</b><br/>"
-        "• Low-Latency Mirroring (VideoToolbox + Metal ARM64, 1280 / 100 Kbps Default, WASD 0-Drift, 360° Camera)<br/>"
-        "• Manajer Tombol Keymap Studio + Interactive 16:9 Phone Screen Radar (All Keys, MB1–MB24, Scroll Wheel)<br/>"
-        "• Built-in Mouse Macro (Auto Hybrid: Direct 0-Latency Touch + macOS Quartz CGEventTap Fusion)<br/>"
-        "• Native USB Overlay Sync Bridge (:27199) &amp; Opt-In Companion APK Installer (Default Manual)<br/>"
-        "• Android Companion App: <code>com.qtscrcpy.plus.companion</code> v1.1.0<br/><br/>"
-        "<b>Repository:</b> <a href=\"https://github.com/xDiego1st/QtScrcpy-Plus\">https://github.com/xDiego1st/QtScrcpy-Plus</a>"),
+    auto *infoLbl = new QLabel(trPlus(
+        QStringLiteral(
+            "<b>Ekosistem Terpadu v1.4.0:</b><br/>"
+            "• Mirroring Latensi Rendah (VideoToolbox + Metal ARM64, Bawaan 1280 / 100 Kbps, WASD 0-Drift, Kamera 360°)<br/>"
+            "• Mode Tanpa-Video / Hanya-Kontrol Opsional (<code>video=false</code>, deteksi resolusi <code>wm size</code> 1:1, jendela kontrol ringan)<br/>"
+            "• Manajer Tombol Keymap Studio + Radar Layar HP Interaktif 16:9 (Semua Tombol, MB1–MB24, Scroll Wheel)<br/>"
+            "• Mouse Macro Terintegrasi (Auto Hybrid: Sentuhan Langsung 0-Latensi + macOS Quartz CGEventTap Fusion)<br/>"
+            "• Lokalisasi Penuh Waktu Nyata (Bahasa Indonesia bawaan ↔ English tanpa perlu restart aplikasi)<br/>"
+            "• USB Overlay Sync Bridge Native (:27199) &amp; Pemasang Companion APK Opt-In (Bawaan Manual)<br/>"
+            "• Aplikasi Companion Android: <code>com.qtscrcpy.plus.companion</code> v1.1.0<br/><br/>"
+            "<b>Repositori:</b> <a href=\"https://github.com/xDiego1st/QtScrcpy-Plus\">https://github.com/xDiego1st/QtScrcpy-Plus</a>"),
+        QStringLiteral(
+            "<b>Unified Ecosystem v1.4.0:</b><br/>"
+            "• Low-Latency Mirroring (VideoToolbox + Metal ARM64, Default 1280 / 100 Kbps, WASD 0-Drift, 360° Camera)<br/>"
+            "• Optional No-Video / Control-Only Mode (<code>video=false</code>, 1:1 <code>wm size</code> probe, lightweight control window)<br/>"
+            "• Studio Keymap Button Manager + Interactive 16:9 Phone Screen Radar (All Keys, MB1–MB24, Scroll Wheel)<br/>"
+            "• Built-in Mouse Macro (Auto Hybrid: Direct 0-Latency Touch + macOS Quartz CGEventTap Fusion)<br/>"
+            "• Live 0-Restart Localization (Default Bahasa Indonesia ↔ English switchable in real time)<br/>"
+            "• Native USB Overlay Sync Bridge (:27199) &amp; Opt-In Companion APK Installer (Manual by Default)<br/>"
+            "• Android Companion App: <code>com.qtscrcpy.plus.companion</code> v1.1.0<br/><br/>"
+            "<b>Repository:</b> <a href=\"https://github.com/xDiego1st/QtScrcpy-Plus\">https://github.com/xDiego1st/QtScrcpy-Plus</a>")),
         dlg);
     infoLbl->setOpenExternalLinks(true);
     infoLbl->setWordWrap(true);
     lay->addWidget(infoLbl);
 
-    auto *updateStatusLbl = new QLabel(QStringLiteral("Klik 'Cek Update GitHub' untuk memeriksa rilis terbaru."), dlg);
+    auto *updateStatusLbl = new QLabel(trPlus(
+        QStringLiteral("Klik 'Cek Pembaruan GitHub' untuk memeriksa rilis terbaru."),
+        QStringLiteral("Click 'Check GitHub Updates' to look for the latest release.")), dlg);
     updateStatusLbl->setProperty("role", "badge");
     lay->addWidget(updateStatusLbl);
 
     auto *btnRow = new QHBoxLayout();
-    auto *checkBtn = new QPushButton(QStringLiteral("Cek Update GitHub"), dlg);
+    auto *checkBtn = new QPushButton(trPlus(QStringLiteral("Cek Pembaruan GitHub"), QStringLiteral("Check GitHub Updates")), dlg);
     checkBtn->setProperty("btnRole", "primary");
     connect(checkBtn, &QPushButton::clicked, dlg, [this, updateStatusLbl, checkBtn]() {
         if (!m_companionInstaller) return;
         checkBtn->setEnabled(false);
-        updateStatusLbl->setText(QStringLiteral("Memeriksa GitHub Releases..."));
+        updateStatusLbl->setText(trPlus(
+            QStringLiteral("Memeriksa GitHub Releases..."),
+            QStringLiteral("Checking GitHub Releases...")));
         auto conn = std::make_shared<QMetaObject::Connection>();
         *conn = connect(m_companionInstaller, &Companion::CompanionInstaller::releaseCheckFinished, updateStatusLbl,
                         [updateStatusLbl, checkBtn, conn](bool ok, const QString &tag, const QString &, const QString &) {
                             QObject::disconnect(*conn);
                             checkBtn->setEnabled(true);
                             if (ok && !tag.isEmpty()) {
-                                updateStatusLbl->setText(QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v%2) ✓")
+                                updateStatusLbl->setText(trPlus(
+                                    QStringLiteral("Rilis GitHub Terbaru: %1 (Terpasang: v%2) ✓"),
+                                    QStringLiteral("Latest GitHub Release: %1 (Installed: v%2) ✓"))
                                                              .arg(tag, QCoreApplication::applicationVersion()));
                             } else {
-                                updateStatusLbl->setText(QStringLiteral("Tidak dapat terhubung ke GitHub Releases saat ini."));
+                                updateStatusLbl->setText(trPlus(
+                                    QStringLiteral("Tidak dapat terhubung ke GitHub Releases saat ini."),
+                                    QStringLiteral("Unable to reach GitHub Releases right now.")));
                             }
                         });
         m_companionInstaller->checkLatestGithubRelease();
     });
 
-    auto *repoBtn = new QPushButton(QStringLiteral("Buka GitHub Releases"), dlg);
+    auto *repoBtn = new QPushButton(trPlus(QStringLiteral("Buka GitHub Releases"), QStringLiteral("Open GitHub Releases")), dlg);
     connect(repoBtn, &QPushButton::clicked, dlg, []() {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/xDiego1st/QtScrcpy-Plus/releases")));
     });
 
-    auto *closeBtn = new QPushButton(QStringLiteral("Tutup"), dlg);
+    auto *closeBtn = new QPushButton(trPlus(QStringLiteral("Tutup"), QStringLiteral("Close")), dlg);
     connect(closeBtn, &QPushButton::clicked, dlg, &QDialog::accept);
 
     btnRow->addWidget(checkBtn);
@@ -4316,4 +5039,114 @@ void Dialog::restoreMacTrackpadNow()
                       {QStringLiteral("-u")});
     outLog(QStringLiteral("[Trackpad] Trackpad macOS sudah dipulihkan ke normal (USBMouseStopsTrackpad=0)."));
 #endif
+}
+
+bool Dialog::exportDocumentationScreenshots(const QString &outDir)
+{
+    QDir dir(outDir);
+    if (!dir.exists() && !QDir().mkpath(outDir)) {
+        return false;
+    }
+
+    const QString origLang = AppI18n::instance().configuredLanguageCode();
+    AppI18n::instance().applyLanguage(QStringLiteral("id_ID"), false);
+
+    if (ui->useSingleModeCheck && ui->useSingleModeCheck->isChecked()) {
+        ui->useSingleModeCheck->setChecked(false);
+        on_useSingleModeCheck_clicked();
+    }
+    resize(1360, 830);
+    show();
+
+    auto settleAndGrab = [&dir](QWidget *w, const QString &fileName, int waitMs = 140) -> bool {
+        if (!w) return false;
+        QEventLoop loop;
+        QTimer::singleShot(waitMs, &loop, &QEventLoop::quit);
+        loop.exec();
+        QCoreApplication::processEvents();
+        const QPixmap pix = w->grab();
+        return !pix.isNull() && pix.save(dir.filePath(fileName), "PNG");
+    };
+
+    bool ok = true;
+
+    // 1. Tab Umum (Bahasa Indonesia Default)
+    if (m_configTabs && m_generalPage) {
+        m_configTabs->setCurrentWidget(m_generalPage);
+    }
+    ok &= settleAndGrab(this, QStringLiteral("studio-umum-id.png"), 220);
+
+    // 2. Tab Keymap + 16:9 Screen Radar (select first node so radar & inspector highlight cleanly)
+    loadKeymapTuningFromJson();
+    if (m_configTabs && m_keymapPage) {
+        m_configTabs->setCurrentWidget(m_keymapPage);
+    }
+    if (m_keymapNodesTable && m_keymapNodesTable->rowCount() > 0) {
+        m_keymapNodesTable->selectRow(0);
+    }
+    ok &= settleAndGrab(this, QStringLiteral("studio-keymap-radar.png"), 160);
+
+    // 3. Tab Macro (Built-in Mouse Macro Studio + 2D Spray Trajectory Visualizer)
+    if (m_configTabs && m_recoilStudio) {
+        m_configTabs->setCurrentWidget(m_recoilStudio);
+    }
+    const QString homePrefix = QDir::homePath();
+    QVector<QPair<QLabel *, QString>> maskedLabels;
+    if (m_recoilStudio) {
+        for (QLabel *lbl : m_recoilStudio->findChildren<QLabel *>()) {
+            if (lbl->text().contains(homePrefix)) {
+                maskedLabels.push_back({lbl, lbl->text()});
+                lbl->setText(lbl->text().replace(homePrefix, QStringLiteral("~")));
+            }
+        }
+    }
+    resize(1640, 880);
+    ok &= settleAndGrab(this, QStringLiteral("studio-mouse-macro.png"), 180);
+    for (const auto &entry : maskedLabels) {
+        entry.first->setText(entry.second);
+    }
+    resize(1360, 830);
+
+    // 4. Tab Mobile (Connection Doctor + Opt-In Companion APK Manager + Live HUD)
+    if (m_configTabs && m_mobilePage) {
+        m_configTabs->setCurrentWidget(m_mobilePage);
+    }
+    ok &= settleAndGrab(this, QStringLiteral("studio-mobile-companion.png"), 140);
+
+    // 5. Tab Lanjutan (Live 0-Restart Language Switcher + Advanced Config)
+    if (m_configTabs && m_advancedPage) {
+        m_configTabs->setCurrentWidget(m_advancedPage);
+    }
+    const QString origAdbText = m_configAdbPathEdit ? m_configAdbPathEdit->text() : QString();
+    if (m_configAdbPathEdit && origAdbText.contains(homePrefix)) {
+        m_configAdbPathEdit->setText(QString(origAdbText).replace(homePrefix, QStringLiteral("~")));
+    }
+    ok &= settleAndGrab(this, QStringLiteral("studio-lanjutan-i18n.png"), 140);
+    if (m_configAdbPathEdit) {
+        m_configAdbPathEdit->setText(origAdbText);
+    }
+
+    // 6. Mode Tanpa-Video / Hanya-Kontrol Blank Control Window
+    {
+        VideoForm vf(false, false, false, 1, true);
+        vf.setSerial(QStringLiteral("USB-GAMING-01"));
+        vf.setWindowTitle(QStringLiteral("QtScrcpy Plus-USB-GAMING-01 [Hanya-Kontrol]"));
+        vf.show();
+        vf.updateShowSize(QSize(2400, 1080));
+        vf.resize(920, 430);
+        ok &= settleAndGrab(&vf, QStringLiteral("no-video-control-window.png"), 160);
+        vf.close();
+    }
+
+    // 7. Live 0-Restart English Switch (without persisting to user config.ini)
+    AppI18n::instance().applyLanguage(QStringLiteral("en_US"), false);
+    if (m_configTabs && m_generalPage) {
+        m_configTabs->setCurrentWidget(m_generalPage);
+    }
+    ok &= settleAndGrab(this, QStringLiteral("studio-general-en.png"), 160);
+
+    // Restore original language without writing config
+    AppI18n::instance().applyLanguage(origLang, false);
+    hide();
+    return ok;
 }

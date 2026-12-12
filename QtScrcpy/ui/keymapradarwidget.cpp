@@ -1,4 +1,5 @@
 #include "keymapradarwidget.h"
+#include "i18n.h"
 
 #include <QColor>
 #include <QFont>
@@ -28,11 +29,22 @@ KeymapRadarWidget::KeymapRadarWidget(QWidget *parent)
     setMinimumSize(310, 200);
     setMouseTracking(true);
     setCursor(Qt::CrossCursor);
-    setToolTip(QStringLiteral(
-        "<b>Interactive 16:9 Phone Screen Radar</b><br/>"
-        "• Klik titik untuk memilih tombol di tabel<br/>"
-        "• Klik area kosong atau geser titik untuk mengubah koordinat <b>(X, Y)</b><br/>"
-        "• Klik kanan (atau Shift+Klik) pada mode <b>Swipe/Drag</b> untuk mengatur titik akhir"));
+    auto applyTip = [this]() {
+        setToolTip(trPlus(
+            QStringLiteral("<b>Radar Layar HP 16:9 Interaktif</b><br/>"
+                           "• Klik titik untuk memilih tombol di tabel<br/>"
+                           "• Klik area kosong atau geser titik untuk mengubah koordinat <b>(X, Y)</b><br/>"
+                           "• Klik kanan (atau Shift+Klik) pada mode <b>Geser / Swipe</b> untuk mengatur titik akhir"),
+            QStringLiteral("<b>Interactive 16:9 Phone Screen Radar</b><br/>"
+                           "• Click a dot to select that key in the table<br/>"
+                           "• Click empty area or drag a dot to set <b>(X, Y)</b> coordinates<br/>"
+                           "• Right-click (or Shift+Click) in <b>Swipe/Drag</b> mode to set end point")));
+    };
+    applyTip();
+    connect(&AppI18n::instance(), &AppI18n::languageChanged, this, [this, applyTip]() {
+        applyTip();
+        update();
+    });
 }
 
 QSize KeymapRadarWidget::sizeHint() const
@@ -325,7 +337,8 @@ void KeymapRadarWidget::paintEvent(QPaintEvent * /*event*/)
     p.setPen(QColor(148, 163, 184, 210));
     const QRectF foot(10.0, scr.bottom() + 6.0, width() - 20.0, 16.0);
     p.drawText(foot, Qt::AlignCenter,
-               QStringLiteral("16:9 Screen Radar • Klik titik = pilih • Klik / geser layar = atur (X, Y)"));
+               trPlus(QStringLiteral("Radar Layar 16:9 • Klik titik = pilih • Klik / geser layar = atur (X, Y)"),
+                      QStringLiteral("16:9 Screen Radar • Click dot = select • Click / drag screen = set (X, Y)")));
 }
 
 void KeymapRadarWidget::mousePressEvent(QMouseEvent *event)

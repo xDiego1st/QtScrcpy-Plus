@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPalette>
+#include <QSettings>
 #include <QStandardPaths>
 #ifdef Q_OS_LINUX
 #include <QIcon>
@@ -17,6 +18,7 @@
 
 #include "config.h"
 #include "dialog.h"
+#include "i18n.h"
 #include "thememanager.h"
 #include "mousetap/mousetap.h"
 #include "singleinstance.h"
@@ -24,7 +26,6 @@
 static Dialog *g_mainDlg = Q_NULLPTR;
 static QtMessageHandler g_oldMessageHandler = Q_NULLPTR;
 void myMessageOutput(QtMsgType type, const QMessageLogContext &context, const QString &msg);
-void installTranslator();
 
 static QtMsgType g_msgType = QtInfoMsg;
 QtMsgType covertLogLevel(const QString &logLevel);
@@ -156,6 +157,23 @@ int main(int argc, char *argv[])
     g_oldMessageHandler = qInstallMessageHandler(myMessageOutput);
     QApplication a(argc, argv);
 
+    // Headless/CLI documentation screenshot export (bypasses SingleInstance & never alters user config)
+    {
+        const QStringList cliArgs = a.arguments();
+        const int exportIdx = cliArgs.indexOf(QStringLiteral("--export-screenshots"));
+        if (exportIdx >= 0 && exportIdx + 1 < cliArgs.size()) {
+            const QStringList vList = QCoreApplication::applicationVersion().split(".");
+            if (vList.size() >= 3) {
+                a.setApplicationVersion(vList[0] + "." + vList[1] + "." + vList[2]);
+            }
+            AppI18n::instance().applyLanguage(Config::getInstance().getLanguage(), false);
+            ThemeManager::applyTheme(0);
+            Dialog exportDlg;
+            const bool exported = exportDlg.exportDocumentationScreenshots(cliArgs.at(exportIdx + 1));
+            return exported ? 0 : 1;
+        }
+    }
+
     // Only one QtScrcpy Plus instance per user. If one is already running (possibly hidden in
     // the system tray), ask it to show its window and exit.
     SingleInstance singleInstance(QStringLiteral("QtScrcpyPlus"));
@@ -185,7 +203,15 @@ int main(int argc, char *argv[])
         a.setApplicationVersion(version);
     }
 
-    installTranslator();
+    // One-time migration for v1.4.0: switch existing configs to Bahasa Indonesia (id_ID) default
+    {
+        QSettings uiSettings(QStringLiteral("xDiego1st"), QStringLiteral("QtScrcpyPlusUI"));
+        if (!uiSettings.value(QStringLiteral("migratedDefaultLangIdV140"), false).toBool()) {
+            Config::getInstance().updateCommonConfig({{QStringLiteral("Language"), QStringLiteral("id_ID")}});
+            uiSettings.setValue(QStringLiteral("migratedDefaultLangIdV140"), true);
+        }
+    }
+    AppI18n::instance().applyLanguage(Config::getInstance().getLanguage(), false);
 #if defined(Q_OS_WIN32) || defined(Q_OS_MACOS)
     MouseTap::getInstance()->initMouseEventTap();
 #endif
@@ -211,46 +237,6 @@ int main(int argc, char *argv[])
     MouseTap::getInstance()->quitMouseEventTap();
 #endif
     return ret;
-}
-
-void installTranslator()
-{
-    static QTranslator translator;
-    QLocale locale;
-    QLocale::Language language = locale.language();
-
-    if (Config::getInstance().getLanguage() == "zh_CN") {
-        language = QLocale::Chinese;
-    } else if (Config::getInstance().getLanguage() == "en_US") {
-        language = QLocale::English;
-    } else if (Config::getInstance().getLanguage() == "ja_JP") {
-        language = QLocale::Japanese;
-    } else if (Config::getInstance().getLanguage() == "ko_KR") {
-        language = QLocale::Korean;
-    }
-
-    QString languagePath = ":/i18n/";
-    switch (language) {
-    case QLocale::Chinese:
-        languagePath += "zh_CN.qm";
-        break;
-    case QLocale::Japanese:
-        languagePath += "ja_JP.qm";
-        break;
-    case QLocale::Korean:
-        languagePath += "ko_KR.qm";
-        break;
-    case QLocale::English:
-    default:
-        languagePath += "en_US.qm";
-        break;
-    }
-
-    auto loaded = translator.load(languagePath);
-    if (!loaded) {
-        qWarning() << "Failed to load translation file:" << languagePath;
-    }
-    qApp->installTranslator(&translator);
 }
 
 QtMsgType covertLogLevel(const QString &logLevel)

@@ -78,6 +78,7 @@ public:
     const QString &getSerial() override;
     bool isCameraMode() const override;
     bool isFlexDisplay() const override;
+    bool isNoVideoMode() const override;
 
     void updateScript(QString script) override;
     bool isCurrentCustomKeymap() override;

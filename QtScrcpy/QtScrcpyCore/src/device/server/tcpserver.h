@@ -10,6 +10,8 @@ public:
     explicit TcpServer(QObject *parent = nullptr);
     virtual ~TcpServer();
 
+    void setVideoSocketEnabled(bool enabled) { m_isVideoSocket = enabled; }
+
 protected:
     virtual void incomingConnection(qintptr handle);
 

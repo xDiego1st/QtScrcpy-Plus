@@ -1,4 +1,5 @@
 #include "spraycanvaswidget.h"
+#include "i18n.h"
 
 #include <QFont>
 #include <QPainter>
@@ -27,6 +28,7 @@ SprayCanvasWidget::SprayCanvasWidget(QWidget *parent)
 {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setMinimumHeight(250);
+    connect(&AppI18n::instance(), &AppI18n::languageChanged, this, QOverload<>::of(&QWidget::update));
 }
 
 void SprayCanvasWidget::setPredictedTrajectory(const QVector<TrajectoryPoint> &pts)
@@ -147,11 +149,15 @@ void SprayCanvasWidget::paintEvent(QPaintEvent *event)
     p.setPen(QColor(56, 189, 248));
     p.drawText(QRectF(r.left() + 10, r.top() + 6, r.width() - 20, 18),
                Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("2D SPRAY TRAJECTORY • %1 (%2)").arg(m_snap.presetName, m_snap.scopeName));
+               trPlus(QStringLiteral("LINTASAN SPRAY 2D • %1 (%2)"),
+                      QStringLiteral("2D SPRAY TRAJECTORY • %1 (%2)"))
+                   .arg(m_snap.presetName, m_snap.scopeName));
 
     // Bottom live stats bar
     p.setPen(QColor(148, 163, 184));
-    const QString stats = QStringLiteral("Pull: %1 px/s  •  Burst: %2 ms  •  ΔY: %3  •  Stage %4")
+    const QString stats = trPlus(
+        QStringLiteral("Tarikan: %1 px/dtk  •  Durasi: %2 ms  •  ΔY: %3  •  Tahap %4"),
+        QStringLiteral("Pull: %1 px/s  •  Burst: %2 ms  •  ΔY: %3  •  Stage %4"))
         .arg(qRound(m_snap.pullRateY))
         .arg(qRound(m_snap.burstMs))
         .arg(m_snap.totalPulledY, 0, 'f', 1)

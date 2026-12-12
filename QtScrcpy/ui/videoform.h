@@ -21,7 +21,7 @@ class VideoForm : public QWidget, public qsc::DeviceObserver
 {
     Q_OBJECT
 public:
-    explicit VideoForm(bool framelessWindow = false, bool skin = true, bool showToolBar = true, int decodeMode = 0, QWidget *parent = 0);
+    explicit VideoForm(bool framelessWindow = false, bool skin = true, bool showToolBar = true, int decodeMode = 0, bool noVideo = false, QWidget *parent = 0);
     ~VideoForm();
 
     void staysOnTop(bool top = true);
@@ -36,6 +36,8 @@ public:
     void switchFullScreen();
     bool isHost();
     bool isCursorGrabbed() const { return m_cursorGrabbed; }
+    bool isNoVideoMode() const { return m_noVideo; }
+    void swapBlankOrientation();
     QRect videoContentGlobalRect() const;
     void updateRecoilMiniHud();
 
@@ -47,6 +49,7 @@ private:
     void updateFPS(quint32 fps) override;
     void onVideoSessionChanged(const QSize &size, bool clientResized) override;
     void grabCursor(bool grab) override;
+    void rotateDevice() override;
 
     void updateStyleSheet(bool vertical);
     QMargins getMargins(bool vertical);
@@ -96,6 +99,8 @@ private:
 
     // Metal 渲染路径（仅 macOS arm64）
     QPointer<MetalVideoWidget> m_metalWidget;
+    // No-Video / Control-Only Mode lightweight blank canvas
+    QPointer<QWidget> m_blankWidget;
 
     QPointer<QLabel> m_fpsLabel;
     QPointer<QLabel> m_recoilHudLabel;
@@ -109,6 +114,7 @@ private:
     QPoint m_fullScreenBeforePos;
     QString m_serial;
     int m_decodeMode = 0;
+    bool m_noVideo = false;
     bool m_metalFirstFrame = true;  // Metal 首次帧标记
     bool m_flexDisplay = false;
     bool m_preventAutoResize = false;

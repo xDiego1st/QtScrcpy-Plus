@@ -14,6 +14,7 @@
 #include <QStyle>
 #include <QVBoxLayout>
 
+#include "i18n.h"
 #include "iconhelper.h"
 #include "toolform.h"
 #include "ui_toolform.h"
@@ -41,6 +42,7 @@ ToolForm::ToolForm(QWidget *adsorbWidget, AdsorbPositions adsorbPos)
     buildResponsiveLayout();
     initStyle();
     applyTooltips();
+    connect(&AppI18n::instance(), &AppI18n::languageChanged, this, &ToolForm::applyTooltips);
     updateGroupControl();
     updateCameraMode();
     syncWithStream();
@@ -119,15 +121,12 @@ void ToolForm::buildResponsiveLayout()
     containerLayout->setContentsMargins(5, 5, 5, 6);
     containerLayout->setSpacing(4);
 
-    auto *dragGrip = new QLabel(QStringLiteral("•••"), container);
-    dragGrip->setObjectName(QStringLiteral("toolDragGrip"));
-    dragGrip->setAlignment(Qt::AlignCenter);
-    dragGrip->setFixedHeight(14);
-    dragGrip->setCursor(Qt::OpenHandCursor);
-    dragGrip->setToolTip(makeToolTip(
-        QStringLiteral("Geser Toolbar"),
-        QStringLiteral("Tarik untuk memindahkan toolbar. Dekatkan kembali ke sisi kanan stream agar otomatis menempel.")));
-    containerLayout->addWidget(dragGrip);
+    m_dragGrip = new QLabel(QStringLiteral("•••"), container);
+    m_dragGrip->setObjectName(QStringLiteral("toolDragGrip"));
+    m_dragGrip->setAlignment(Qt::AlignCenter);
+    m_dragGrip->setFixedHeight(14);
+    m_dragGrip->setCursor(Qt::OpenHandCursor);
+    containerLayout->addWidget(m_dragGrip);
 
     m_scrollArea = new QScrollArea(container);
     m_scrollArea->setObjectName(QStringLiteral("toolScrollArea"));
@@ -173,7 +172,9 @@ void ToolForm::updateCameraMode()
 {
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     const bool camera = device && device->isCameraMode();
+    const bool noVideo = device && device->isNoVideoMode();
 
+    ui->screenShotBtn->setVisible(!noVideo);
     ui->groupControlBtn->setVisible(!camera);
     ui->expandNotifyBtn->setVisible(!camera);
     ui->expandSettingsBtn->setVisible(!camera);
@@ -229,31 +230,78 @@ void ToolForm::initStyle()
 
 void ToolForm::applyTooltips()
 {
+    if (m_dragGrip) {
+        m_dragGrip->setToolTip(makeToolTip(
+            trPlus(QStringLiteral("Geser Toolbar"), QStringLiteral("Move Toolbar")),
+            trPlus(QStringLiteral("Tarik untuk memindahkan toolbar. Dekatkan kembali ke sisi kanan layar agar otomatis menempel."),
+                   QStringLiteral("Drag to move toolbar. Bring it near the right edge of the window to snap back."))));
+    }
     if (m_nrtuiBtn) {
         m_nrtuiBtn->setToolTip(makeToolTip(
             QStringLiteral("⚡ Mouse Macro"),
-            QStringLiteral("Klik: Buka jendela floating Mouse Macro di samping layar game • Shift+Klik: Arm/Disarm cepat (F1).")));
+            trPlus(QStringLiteral("Klik: Buka jendela floating Mouse Macro di samping layar game • Shift+Klik: Aktif/Nonaktif cepat (F1)."),
+                   QStringLiteral("Click: Open floating Mouse Macro window beside the game • Shift+Click: Quick Arm/Disarm (F1)."))));
     }
-    ui->fullScreenBtn->setToolTip(makeToolTip(QStringLiteral("Layar Penuh (Ctrl+F)"), QStringLiteral("Masuk atau keluar mode fullscreen stream.")));
-    ui->rotateBtn->setToolTip(makeToolTip(QStringLiteral("Putar Layar (Ctrl+R)"), QStringLiteral("Ubah orientasi layar HP (portrait / landscape).")));
-    ui->screenShotBtn->setToolTip(makeToolTip(QStringLiteral("Screenshot"), QStringLiteral("Ambil tangkapan layar dari perangkat Android.")));
-    ui->touchBtn->setToolTip(makeToolTip(QStringLiteral("Tampilkan Sentuhan"), QStringLiteral("Toggle titik putih sentuhan (Show Taps) di layar HP.")));
-    ui->volumeUpBtn->setToolTip(makeToolTip(QStringLiteral("Volume Naik (Ctrl+↑)"), QStringLiteral("Naikkan volume media/perangkat HP.")));
-    ui->volumeDownBtn->setToolTip(makeToolTip(QStringLiteral("Volume Turun (Ctrl+↓)"), QStringLiteral("Turunkan volume media/perangkat HP.")));
-    ui->openScreenBtn->setToolTip(makeToolTip(QStringLiteral("Nyalakan Layar HP"), QStringLiteral("Aktifkan kembali tampilan layar fisik HP.")));
-    ui->closeScreenBtn->setToolTip(makeToolTip(QStringLiteral("Matikan Layar HP (Ctrl+O)"), QStringLiteral("Matikan panel layar HP untuk hemat daya saat mirroring.")));
-    ui->powerBtn->setToolTip(makeToolTip(QStringLiteral("Tombol Power (Ctrl+P)"), QStringLiteral("Tekan tombol daya/kunci layar HP.")));
-    ui->expandNotifyBtn->setToolTip(makeToolTip(QStringLiteral("Panel Notifikasi (Ctrl+N)"), QStringLiteral("Tarik turun bilah notifikasi Android.")));
-    ui->expandSettingsBtn->setToolTip(makeToolTip(QStringLiteral("Quick Settings (Ctrl+Alt+N)"), QStringLiteral("Buka panel pengaturan cepat Android.")));
-    ui->clipboardBtn->setToolTip(makeToolTip(QStringLiteral("Ambil Clipboard HP"), QStringLiteral("Salin teks clipboard dari HP ke Mac.")));
-    ui->returnBtn->setToolTip(makeToolTip(QStringLiteral("Kembali / Back (Ctrl+B)"), QStringLiteral("Tekan tombol Back Android.")));
-    ui->homeBtn->setToolTip(makeToolTip(QStringLiteral("Beranda / Home (Ctrl+H)"), QStringLiteral("Kembali ke layar Home Android.")));
-    ui->appSwitchBtn->setToolTip(makeToolTip(QStringLiteral("Recent Apps (Ctrl+S)"), QStringLiteral("Buka daftar aplikasi terbaru Android.")));
-    ui->menuBtn->setToolTip(makeToolTip(QStringLiteral("Menu (Ctrl+M)"), QStringLiteral("Kirim tombol Menu Android.")));
-    ui->groupControlBtn->setToolTip(makeToolTip(QStringLiteral("Group Control"), QStringLiteral("Jadikan perangkat ini Host (merah) untuk kontrol banyak HP bersamaan.")));
-    ui->cameraTorchBtn->setToolTip(makeToolTip(QStringLiteral("Flash / Senter"), QStringLiteral("Nyalakan atau matikan lampu flash kamera.")));
-    ui->cameraZoomInBtn->setToolTip(makeToolTip(QStringLiteral("Zoom In Kamera"), QStringLiteral("Perbesar tampilan kamera.")));
-    ui->cameraZoomOutBtn->setToolTip(makeToolTip(QStringLiteral("Zoom Out Kamera"), QStringLiteral("Perkecil tampilan kamera.")));
+    ui->fullScreenBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Layar Penuh (Ctrl+F)"), QStringLiteral("Full Screen (Ctrl+F)")),
+        trPlus(QStringLiteral("Masuk atau keluar mode layar penuh."), QStringLiteral("Enter or exit full-screen mode."))));
+    ui->rotateBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Putar Layar (Ctrl+R)"), QStringLiteral("Rotate Screen (Ctrl+R)")),
+        trPlus(QStringLiteral("Ubah orientasi layar HP (potret / lanskap)."), QStringLiteral("Toggle phone screen orientation (portrait / landscape)."))));
+    ui->screenShotBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Tangkapan Layar"), QStringLiteral("Screenshot")),
+        trPlus(QStringLiteral("Ambil tangkapan layar dari perangkat Android."), QStringLiteral("Capture a screenshot from the Android device."))));
+    ui->touchBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Tampilkan Sentuhan"), QStringLiteral("Show Taps")),
+        trPlus(QStringLiteral("Aktif/nonaktifkan titik putih sentuhan (Show Taps) di layar HP."), QStringLiteral("Toggle white touch indicator dots on the phone screen."))));
+    ui->volumeUpBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Volume Naik (Ctrl+↑)"), QStringLiteral("Volume Up (Ctrl+↑)")),
+        trPlus(QStringLiteral("Naikkan volume media/perangkat HP."), QStringLiteral("Increase Android device volume."))));
+    ui->volumeDownBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Volume Turun (Ctrl+↓)"), QStringLiteral("Volume Down (Ctrl+↓)")),
+        trPlus(QStringLiteral("Turunkan volume media/perangkat HP."), QStringLiteral("Decrease Android device volume."))));
+    ui->openScreenBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Nyalakan Layar HP"), QStringLiteral("Turn Phone Screen On")),
+        trPlus(QStringLiteral("Aktifkan kembali tampilan layar fisik HP."), QStringLiteral("Wake the physical Android display back on."))));
+    ui->closeScreenBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Matikan Layar HP (Ctrl+O)"), QStringLiteral("Turn Phone Screen Off (Ctrl+O)")),
+        trPlus(QStringLiteral("Matikan panel layar HP untuk hemat daya saat mirroring."), QStringLiteral("Turn off the phone screen panel to save power."))));
+    ui->powerBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Tombol Daya (Ctrl+P)"), QStringLiteral("Power Button (Ctrl+P)")),
+        trPlus(QStringLiteral("Tekan tombol daya/kunci layar HP."), QStringLiteral("Press Android power / lock button."))));
+    ui->expandNotifyBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Panel Notifikasi (Ctrl+N)"), QStringLiteral("Notification Panel (Ctrl+N)")),
+        trPlus(QStringLiteral("Tarik turun bilah notifikasi Android."), QStringLiteral("Pull down the Android notification shade."))));
+    ui->expandSettingsBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Pengaturan Cepat (Ctrl+Alt+N)"), QStringLiteral("Quick Settings (Ctrl+Alt+N)")),
+        trPlus(QStringLiteral("Buka panel pengaturan cepat Android."), QStringLiteral("Expand Android Quick Settings panel."))));
+    ui->clipboardBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Ambil Papan Klip HP"), QStringLiteral("Get Phone Clipboard")),
+        trPlus(QStringLiteral("Salin teks clipboard dari HP ke Mac."), QStringLiteral("Copy clipboard text from Android to Mac."))));
+    ui->returnBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Kembali / Back (Ctrl+B)"), QStringLiteral("Back (Ctrl+B)")),
+        trPlus(QStringLiteral("Tekan tombol Back Android."), QStringLiteral("Send Android Back button."))));
+    ui->homeBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Beranda / Home (Ctrl+H)"), QStringLiteral("Home (Ctrl+H)")),
+        trPlus(QStringLiteral("Kembali ke layar Home Android."), QStringLiteral("Return to Android Home screen."))));
+    ui->appSwitchBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Aplikasi Terbaru (Ctrl+S)"), QStringLiteral("Recent Apps (Ctrl+S)")),
+        trPlus(QStringLiteral("Buka daftar aplikasi terbaru Android."), QStringLiteral("Open Android Recent Apps switcher."))));
+    ui->menuBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Menu (Ctrl+M)"), QStringLiteral("Menu (Ctrl+M)")),
+        trPlus(QStringLiteral("Kirim tombol Menu Android."), QStringLiteral("Send Android Menu key."))));
+    ui->groupControlBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Kontrol Grup"), QStringLiteral("Group Control")),
+        trPlus(QStringLiteral("Jadikan perangkat ini Host (merah) untuk kontrol banyak HP bersamaan."), QStringLiteral("Set this device as Host (red) to control multiple phones simultaneously."))));
+    ui->cameraTorchBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Senter / Flash"), QStringLiteral("Camera Torch")),
+        trPlus(QStringLiteral("Nyalakan atau matikan lampu flash kamera."), QStringLiteral("Toggle camera flash torch."))));
+    ui->cameraZoomInBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Perbesar Kamera"), QStringLiteral("Camera Zoom In")),
+        trPlus(QStringLiteral("Perbesar tampilan kamera."), QStringLiteral("Zoom camera view in."))));
+    ui->cameraZoomOutBtn->setToolTip(makeToolTip(
+        trPlus(QStringLiteral("Perkecil Kamera"), QStringLiteral("Camera Zoom Out")),
+        trPlus(QStringLiteral("Perkecil tampilan kamera."), QStringLiteral("Zoom camera view out."))));
 }
 
 void ToolForm::relayoutButtons(int targetHeight)

@@ -1,25 +1,21 @@
 #include "encoderpreset.h"
+#include "i18n.h"
 
 #include <QCoreApplication>
 
 namespace {
 
-// Builds the MediaTek encoder preset. The strings are marked for translation
-// with a stable "PresetConfigDialog" context so lupdate keeps collecting them
-// regardless of which file they live in.
 EncoderPreset makeMtkPreset()
 {
-    auto tr = [](const char *sourceText) {
-        return QCoreApplication::translate("PresetConfigDialog", sourceText);
-    };
-
     EncoderPreset preset;
     preset.id = QStringLiteral("mtk");
-    preset.displayName = tr("MTK Encoder");
+    preset.displayName = trPlus(QStringLiteral("Encoder MediaTek (MTK)"), QStringLiteral("MTK Encoder"));
     preset.codecName = QStringLiteral("c2.mtk.avc.encoder");
-    preset.warning = tr(
-        "This feature is for MediaTek (MTK) devices only.\n"
-        "Using on non-MTK devices may cause encoding failure or visual artifacts.");
+    preset.warning = trPlus(
+        QStringLiteral("Fitur ini khusus untuk perangkat MediaTek (MTK).\n"
+                       "Penggunaan pada perangkat non-MTK dapat menyebabkan kegagalan encoding atau artefak visual."),
+        QStringLiteral("This feature is for MediaTek (MTK) devices only.\n"
+                       "Using on non-MTK devices may cause encoding failure or visual artifacts."));
 
     // All 3 levels use VBR (bitrate-mode=1) — CBR is not supported on
     // c2.mtk.avc.encoder (confirmed on MT6895, Android 13).
@@ -51,23 +47,35 @@ EncoderPreset makeMtkPreset()
         "vendor.mtk.venc.dynamic.qpbound.max:int=51");
 
     EncoderPresetLevel level0;
-    level0.label = tr("Game Mode (20Mbps, QP≤28)");
-    level0.tooltip = tr("VBR + hard QP cap at 28 + short GOP. The strongest anti-blur shield for real-time gaming.");
-    level0.description = tr("VBR + QP cap at 28 + short GOP (5 frames). Hard ceiling blocks Sticky QP completely — best for real-time gaming.");
+    level0.label = trPlus(QStringLiteral("Mode Game (20Mbps, QP≤28)"), QStringLiteral("Game Mode (20Mbps, QP≤28)"));
+    level0.tooltip = trPlus(
+        QStringLiteral("VBR + batas QP ketat di 28 + GOP pendek. Perlindungan anti-blur terkuat untuk gaming real-time."),
+        QStringLiteral("VBR + hard QP cap at 28 + short GOP. The strongest anti-blur shield for real-time gaming."));
+    level0.description = trPlus(
+        QStringLiteral("VBR + batas QP 28 + GOP pendek (5 frame). Mencegah blur Sticky QP sepenuhnya — terbaik untuk gaming real-time."),
+        QStringLiteral("VBR + QP cap at 28 + short GOP (5 frames). Hard ceiling blocks Sticky QP completely — best for real-time gaming."));
     level0.options = gameMode;
     level0.bitRate = 20000000;
 
     EncoderPresetLevel level1;
-    level1.label = tr("Balanced (8Mbps, QP≤35)");
-    level1.tooltip = tr("Standard anti-blur protection with optimal visual quality. Recommended for daily use.");
-    level1.description = tr("VBR + QP cap at 35 + standard GOP. Matches default visual quality while preventing QP runaway. Ideal for daily use.");
+    level1.label = trPlus(QStringLiteral("Seimbang (8Mbps, QP≤35)"), QStringLiteral("Balanced (8Mbps, QP≤35)"));
+    level1.tooltip = trPlus(
+        QStringLiteral("Perlindungan anti-blur standar dengan kualitas visual optimal. Disarankan untuk pemakaian harian."),
+        QStringLiteral("Standard anti-blur protection with optimal visual quality. Recommended for daily use."));
+    level1.description = trPlus(
+        QStringLiteral("VBR + batas QP 35 + GOP standar. Kualitas visual seimbang sambil mencegah penurunan ketajaman. Ideal untuk harian."),
+        QStringLiteral("VBR + QP cap at 35 + standard GOP. Matches default visual quality while preventing QP runaway. Ideal for daily use."));
     level1.options = common;
     level1.bitRate = 8000000;
 
     EncoderPresetLevel level2;
-    level2.label = tr("Power Saver (4Mbps, QP≤35)");
-    level2.tooltip = tr("Maximum power saving: low-power ME + single ref frame. Saves most encoder power for non-gaming scenarios.");
-    level2.description = tr("VBR + QP cap at 35 + disabled visual optimizations + low-power ME + single ref frame. Maximum power saving for non-intensive scenarios.");
+    level2.label = trPlus(QStringLiteral("Hemat Daya (4Mbps, QP≤35)"), QStringLiteral("Power Saver (4Mbps, QP≤35)"));
+    level2.tooltip = trPlus(
+        QStringLiteral("Penghematan daya maksimal: ME daya rendah + 1 frame referensi. Cocok untuk skenario non-gaming."),
+        QStringLiteral("Maximum power saving: low-power ME + single ref frame. Saves most encoder power for non-gaming scenarios."));
+    level2.description = trPlus(
+        QStringLiteral("VBR + batas QP 35 + nonaktifkan optimasi visual + ME daya rendah + 1 frame referensi. Hemat daya maksimal."),
+        QStringLiteral("VBR + QP cap at 35 + disabled visual optimizations + low-power ME + single ref frame. Maximum power saving for non-intensive scenarios."));
     level2.options = common + QStringLiteral(",") + visualOpt
                      + QStringLiteral(",") + meLowPower
                      + QStringLiteral(",") + extreme;
@@ -77,12 +85,33 @@ EncoderPreset makeMtkPreset()
     return preset;
 }
 
+QVector<EncoderPreset> &mutablePresets()
+{
+    static QVector<EncoderPreset> presets;
+    return presets;
+}
+
+int &lastPresetLang()
+{
+    static int lang = -1;
+    return lang;
+}
+
 } // namespace
+
+void EncoderPresetRegistry::refreshTranslations()
+{
+    mutablePresets() = { makeMtkPreset() };
+    lastPresetLang() = static_cast<int>(AppI18n::instance().effectiveLanguage());
+}
 
 const QVector<EncoderPreset> &EncoderPresetRegistry::all()
 {
-    static const QVector<EncoderPreset> presets = { makeMtkPreset() };
-    return presets;
+    const int curLang = static_cast<int>(AppI18n::instance().effectiveLanguage());
+    if (mutablePresets().isEmpty() || lastPresetLang() != curLang) {
+        refreshTranslations();
+    }
+    return mutablePresets();
 }
 
 quint32 EncoderPreset::levelBitRate(int level) const

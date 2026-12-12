@@ -18,6 +18,15 @@ namespace qsc {
 
 Device::Device(DeviceParams params, QObject *parent) : IDevice(parent), m_params(params)
 {
+    if (m_params.noVideo) {
+        m_params.videoSource = VIDEO_SOURCE_DISPLAY;
+        m_params.recordFile = false;
+        m_params.display = true;
+        m_params.crop.clear();
+        m_params.newDisplay.clear();
+        m_params.flexDisplay = false;
+    }
+
     if (isCameraMode()) {
         // Camera capture has no Android display target. Normalize every
         // display-only option here so all callers (UI, group control, or
@@ -36,36 +45,38 @@ Device::Device(DeviceParams params, QObject *parent) : IDevice(parent), m_params
         m_params.gameScript.clear();
     }
 
-    if (!params.display && !m_params.recordFile) {
+    if (!m_params.display && !m_params.recordFile) {
         qCritical("not display must be recorded");
         return;
     }
 
-    if (params.display) {
-        // 根据 decodeMode 工厂创建解码器
-        bool useVT = false;
+    if (m_params.display) {
+        if (!m_params.noVideo) {
+            // 根据 decodeMode 工厂创建解码器
+            bool useVT = false;
 #ifdef Q_OS_MACOS
-        useVT = (m_params.decodeMode == MODE_VT_METAL && VTDecoder::isAvailable());
+            useVT = (m_params.decodeMode == MODE_VT_METAL && VTDecoder::isAvailable());
 #endif
-        if (useVT) {
+            if (useVT) {
 #ifdef Q_OS_MACOS
-            auto* vt = new VTDecoder(this);
-            vt->onFrame = [this](void* cvPixelBuffer, int width, int height) {
-                for (const auto& item : m_deviceObservers) {
-                    item->onFrameMetal(cvPixelBuffer, width, height);
-                }
-            };
-            m_decoder = vt;
+                auto* vt = new VTDecoder(this);
+                vt->onFrame = [this](void* cvPixelBuffer, int width, int height) {
+                    for (const auto& item : m_deviceObservers) {
+                        item->onFrameMetal(cvPixelBuffer, width, height);
+                    }
+                };
+                m_decoder = vt;
 #endif
-        } else {
-            m_decoder = new Decoder([this](int width, int height, uint8_t* dataY, uint8_t* dataU, uint8_t* dataV, int linesizeY, int linesizeU, int linesizeV) {
-                for (const auto& item : m_deviceObservers) {
-                    item->onFrame(width, height, dataY, dataU, dataV, linesizeY, linesizeU, linesizeV);
-                }
-            }, this);
-        }
-        if (m_decoder) {
-            m_decoder->setRenderExpiredFrames(m_params.renderExpiredFrames);
+            } else {
+                m_decoder = new Decoder([this](int width, int height, uint8_t* dataY, uint8_t* dataU, uint8_t* dataV, int linesizeY, int linesizeU, int linesizeV) {
+                    for (const auto& item : m_deviceObservers) {
+                        item->onFrame(width, height, dataY, dataU, dataV, linesizeY, linesizeU, linesizeV);
+                    }
+                }, this);
+            }
+            if (m_decoder) {
+                m_decoder->setRenderExpiredFrames(m_params.renderExpiredFrames);
+            }
         }
 
         m_fileHandler = new FileHandler(this);
@@ -81,10 +92,12 @@ Device::Device(DeviceParams params, QObject *parent) : IDevice(parent), m_params
         m_controller->setCameraMode(isCameraMode());
     }
 
-    m_stream = new Demuxer(this);
+    if (!m_params.noVideo) {
+        m_stream = new Demuxer(this);
+    }
 
     m_server = new Server(this);
-    if (m_params.recordFile && !m_params.recordPath.trimmed().isEmpty()) {
+    if (!m_params.noVideo && m_params.recordFile && !m_params.recordPath.trimmed().isEmpty()) {
         QString absFilePath;
         QString fileDir(m_params.recordPath);
         if (!fileDir.isEmpty()) {
@@ -145,6 +158,11 @@ bool Device::isCameraMode() const
 bool Device::isFlexDisplay() const
 {
     return m_params.flexDisplay;
+}
+
+bool Device::isNoVideoMode() const
+{
+    return m_params.noVideo;
 }
 
 void Device::updateScript(QString script)
@@ -283,17 +301,22 @@ void Device::initSignals()
                 }
 
                 // init stream
-                m_stream->installVideoSocket(m_server->removeVideoSocket());
-                m_stream->setFrameSize(size);
-                m_stream->startDecode();
+                if (m_stream && !m_params.noVideo) {
+                    m_stream->installVideoSocket(m_server->removeVideoSocket());
+                    m_stream->setFrameSize(size);
+                    m_stream->startDecode();
+                }
 
                 // recv device msg
-                connect(m_server->getControlSocket(), &QTcpSocket::readyRead, this, [this](){
-                    if (!m_controller) {
+                auto drainControlSocket = [this]() {
+                    if (!m_controller || !m_server) {
                         return;
                     }
 
                     auto controlSocket = m_server->getControlSocket();
+                    if (!controlSocket) {
+                        return;
+                    }
                     while (controlSocket->bytesAvailable()) {
                         QByteArray byteArray = controlSocket->peek(controlSocket->bytesAvailable());
                         DeviceMsg deviceMsg;
@@ -310,7 +333,22 @@ void Device::initSignals()
                         controlSocket->read(consume);
                         m_controller->recvDeviceMsg(&deviceMsg);
                     }
-                });
+                };
+                if (auto *controlSocket = m_server->getControlSocket()) {
+                    connect(controlSocket, &QTcpSocket::readyRead, this, drainControlSocket);
+                    if (m_params.noVideo) {
+                        connect(controlSocket, &QTcpSocket::disconnected, this, [this]() {
+                            if (m_serverStartSuccess) {
+                                QTimer::singleShot(0, this, [this]() {
+                                    disconnectDevice();
+                                });
+                            }
+                        });
+                    }
+                    if (controlSocket->bytesAvailable() > 0) {
+                        drainControlSocket();
+                    }
+                }
 
                 // 显示界面时才自动息屏（m_params.display）
                 if (m_params.videoSource == VIDEO_SOURCE_DISPLAY && m_params.closeScreen && m_params.display && m_controller) {
@@ -431,6 +469,7 @@ bool Device::connectDevice()
         params.displayImePolicy = m_params.displayImePolicy;
         params.keepActive = m_params.keepActive;
         params.control = true;
+        params.noVideo = m_params.noVideo;
         m_server->start(params);
     });
 

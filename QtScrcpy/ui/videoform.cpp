@@ -19,6 +19,7 @@
 #endif
 
 #include "config.h"
+#include "i18n.h"
 #include "iconhelper.h"
 #include "qyuvopenglwidget.h"
 #include "toolform.h"
@@ -31,9 +32,127 @@
 #include "metalvideowindow.h"
 #endif
 
-VideoForm::VideoForm(bool framelessWindow, bool skin, bool showToolbar, int decodeMode, QWidget *parent) : QWidget(parent), ui(new Ui::videoForm), m_skin(skin), m_decodeMode(decodeMode)
+namespace {
+class BlankControlSurface : public QWidget
+{
+public:
+    explicit BlankControlSurface(VideoForm *owner, QWidget *parent = nullptr)
+        : QWidget(parent), m_owner(owner)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        setMouseTracking(true);
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_OpaquePaintEvent, true);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+
+        const QRect r = rect();
+        p.fillRect(r, QColor(10, 15, 26));
+
+        const bool locked = m_owner && m_owner->isCursorGrabbed();
+        const QColor accent = locked ? QColor(52, 211, 153) : QColor(56, 189, 248);
+
+        // Subtle rule-of-thirds + center crosshair guide (zero CPU overhead, repainted only on resize/state change)
+        QPen gridPen(QColor(56, 189, 248, 18), 1.0);
+        p.setPen(gridPen);
+        p.drawLine(r.width() / 3, 0, r.width() / 3, r.height());
+        p.drawLine((r.width() * 2) / 3, 0, (r.width() * 2) / 3, r.height());
+        p.drawLine(0, r.height() / 3, r.width(), r.height() / 3);
+        p.drawLine(0, (r.height() * 2) / 3, r.width(), (r.height() * 2) / 3);
+
+        const QPoint c = r.center();
+        QPen crossPen(QColor(accent.red(), accent.green(), accent.blue(), 42), 1.0);
+        p.setPen(crossPen);
+        p.drawLine(c.x() - 14, c.y(), c.x() + 14, c.y());
+        p.drawLine(c.x(), c.y() - 14, c.x(), c.y() + 14);
+
+        // Crisp inner frame indicating lock state
+        QPen borderPen(QColor(accent.red(), accent.green(), accent.blue(), locked ? 140 : 90), 1.5);
+        p.setPen(borderPen);
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(r.adjusted(2, 2, -2, -2), 8, 8);
+
+        // Centered non-interactive status pill & concise guidance
+        const QString badgeText = locked
+            ? trPlus(QStringLiteral("🎯 MODE GAME TERKUNCI (~)  •  MOUSE & KEYMAP AKTIF"),
+                     QStringLiteral("🎯 GAMEPLAY LOCKED (~)  •  MOUSE & KEYMAP ACTIVE"))
+            : trPlus(QStringLiteral("⚡ MODE TANPA VIDEO / HANYA KONTROL"),
+                     QStringLiteral("⚡ NO-VIDEO / CONTROL-ONLY MODE"));
+
+        QFont badgeFont = font();
+        badgeFont.setPointSize(12);
+        badgeFont.setBold(true);
+        p.setFont(badgeFont);
+
+        const QFontMetrics fm(badgeFont);
+        const int pillW = qMin(r.width() - 28, fm.horizontalAdvance(badgeText) + 32);
+        const int pillH = 34;
+        const QRect pillRect(c.x() - pillW / 2, c.y() - 54, pillW, pillH);
+
+        p.setPen(QPen(accent, 1.2));
+        p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), locked ? 34 : 26));
+        p.drawRoundedRect(pillRect, 17, 17);
+
+        p.setPen(accent);
+        p.drawText(pillRect, Qt::AlignCenter, badgeText);
+
+        QSize fs = m_owner ? m_owner->frameSize() : QSize();
+        const QString orientText = (fs.width() >= fs.height())
+            ? trPlus(QStringLiteral("Lanskap"), QStringLiteral("Landscape"))
+            : trPlus(QStringLiteral("Potret"), QStringLiteral("Portrait"));
+        const QString infoLine1 = fs.isValid()
+            ? trPlus(QStringLiteral("Resolusi Sentuh HP 1:1: %1 × %2 (%3)  •  0% Video Stream"),
+                     QStringLiteral("1:1 Phone Touch Resolution: %1 × %2 (%3)  •  0% Video Stream"))
+                  .arg(fs.width()).arg(fs.height()).arg(orientText)
+            : trPlus(QStringLiteral("Resolusi Sentuh HP 1:1: Mendeteksi...  •  0% Video Stream"),
+                     QStringLiteral("1:1 Phone Touch Resolution: Detecting...  •  0% Video Stream"));
+        const QString infoLine2 = trPlus(
+            QStringLiteral("[ ~ ] Kunci / Buka Mouse & WASD   •   [ Ctrl+Shift+R ] Putar Kanvas"),
+            QStringLiteral("[ ~ ] Lock / Unlock Mouse & WASD   •   [ Ctrl+Shift+R ] Rotate Canvas"));
+        const QString infoLine3 = trPlus(
+            QStringLiteral("Klik area jendela ini untuk fokus keyboard & sentuhan langsung ke layar HP"),
+            QStringLiteral("Click inside this window for keyboard focus & direct 1:1 phone touch"));
+
+        QFont subFont = font();
+        subFont.setPointSize(11);
+        subFont.setBold(false);
+        p.setFont(subFont);
+
+        const QRect textBox1(16, pillRect.bottom() + 14, qMax(40, r.width() - 32), 24);
+        p.setPen(QColor(226, 232, 240, 225));
+        p.drawText(textBox1, Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextWordWrap, infoLine1);
+
+        const QRect textBox2(16, textBox1.bottom() + 6, qMax(40, r.width() - 32), 34);
+        p.setPen(QColor(148, 163, 184, 220));
+        p.drawText(textBox2, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, infoLine2);
+
+        const QRect textBox3(16, textBox2.bottom() + 4, qMax(40, r.width() - 32), 34);
+        p.setPen(QColor(100, 116, 139, 210));
+        p.drawText(textBox3, Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, infoLine3);
+    }
+
+private:
+    QPointer<VideoForm> m_owner;
+};
+} // namespace
+
+VideoForm::VideoForm(bool framelessWindow, bool skin, bool showToolbar, int decodeMode, bool noVideo, QWidget *parent)
+    : QWidget(parent)
+    , ui(new Ui::videoForm)
+    , m_skin(noVideo ? false : skin)
+    , m_decodeMode(decodeMode)
+    , m_noVideo(noVideo)
 {
     ui->setupUi(this);
+    if (m_noVideo) {
+        setFocusPolicy(Qt::StrongFocus);
+        setStyleSheet(QStringLiteral("#videoForm { background-color: #080C14; border-image: none; border: none; }"));
+    }
     m_flexResizeTimer.setSingleShot(true);
     m_flexResizeTimer.setInterval(300);
     connect(&m_flexResizeTimer, &QTimer::timeout, this, [this]() {
@@ -90,6 +209,9 @@ bool VideoForm::isMetalMode() const
 
 QWidget* VideoForm::videoWidget() const
 {
+    if (m_noVideo) {
+        return m_blankWidget.data();
+    }
 #ifdef Q_OS_MACOS
     if (isMetalMode()) {
         return m_metalWidget.data();
@@ -115,6 +237,16 @@ void VideoForm::initUI()
 #endif
     }
 
+    if (m_noVideo) {
+        // No-Video / Control-Only Mode: lightweight pure-QPainter blank surface (zero Metal/OpenGL context)
+        m_blankWidget = new BlankControlSurface(this);
+        ui->keepRatioWidget->setWidget(m_blankWidget);
+        connect(&AppI18n::instance(), &AppI18n::languageChanged, this, [this]() {
+            if (m_blankWidget) {
+                m_blankWidget->update();
+            }
+        });
+    } else
 #ifdef Q_OS_MACOS
     // Apple Silicon: 使用 VideoToolbox + Metal 渲染
     if (m_decodeMode == 1) {
@@ -137,14 +269,16 @@ void VideoForm::initUI()
 
     ui->keepRatioWidget->setWidthHeightRatio(m_widthHeightRatio);
 
-    QFont ft;
-    ft.setPointSize(15);
-    ft.setWeight(QFont::Light);
-    ft.setBold(true);
-    m_fpsLabel->setFont(ft);
-    m_fpsLabel->move(5, 15);
-    m_fpsLabel->setMinimumWidth(100);
-    m_fpsLabel->setStyleSheet(R"(QLabel {color: #00FF00;})");
+    if (m_fpsLabel) {
+        QFont ft;
+        ft.setPointSize(15);
+        ft.setWeight(QFont::Light);
+        ft.setBold(true);
+        m_fpsLabel->setFont(ft);
+        m_fpsLabel->move(5, 15);
+        m_fpsLabel->setMinimumWidth(100);
+        m_fpsLabel->setStyleSheet(R"(QLabel {color: #00FF00;})");
+    }
 
     // In-Game Tactical Recoil Mini-HUD Pill (non-interactive overlay on mirror surface)
     QWidget *hudParent = videoWidget();
@@ -160,6 +294,9 @@ void VideoForm::initUI()
     }
 
     setMouseTracking(true);
+    if (m_blankWidget) {
+        m_blankWidget->setMouseTracking(true);
+    }
     if (m_videoWidget) {
         m_videoWidget->setMouseTracking(true);
     }
@@ -515,6 +652,15 @@ void VideoForm::installShortcut()
         }
     });
 
+    // No-Video / Control-Only Mode: local Portrait <-> Landscape canvas swap (0ms)
+    shortcut = new QShortcut(QKeySequence("Ctrl+Shift+r"), this);
+    shortcut->setAutoRepeat(false);
+    connect(shortcut, &QShortcut::activated, this, [this]() {
+        if (m_noVideo) {
+            swapBlankOrientation();
+        }
+    });
+
     // collapsePanel
     shortcut = new QShortcut(QKeySequence("Ctrl+Shift+n"), this);
     shortcut->setAutoRepeat(false);
@@ -669,6 +815,34 @@ void VideoForm::updateShowSize(const QSize &newSize)
             }
             moveCenter();
         }
+        if (m_blankWidget) {
+            m_blankWidget->update();
+        }
+    }
+}
+
+void VideoForm::swapBlankOrientation()
+{
+    if (!m_noVideo || !m_frameSize.isValid() || m_frameSize.isEmpty()) {
+        return;
+    }
+    const bool wasGrabbed = m_cursorGrabbed;
+    if (wasGrabbed) {
+        MouseTap::getInstance()->enableMouseEventTap(QRect(), false);
+    }
+    updateShowSize(QSize(m_frameSize.height(), m_frameSize.width()));
+    if (m_blankWidget) {
+        m_blankWidget->update();
+    }
+    if (wasGrabbed && isActiveWindow()) {
+        MouseTap::getInstance()->enableMouseEventTap(getGrabCursorRect(), true);
+    }
+}
+
+void VideoForm::rotateDevice()
+{
+    if (m_noVideo) {
+        swapBlankOrientation();
     }
 }
 
@@ -838,6 +1012,9 @@ void VideoForm::grabCursor(bool grab)
         MouseTap::getInstance()->enableMouseEventTap(QRect(), false);
         MouseTap::getInstance()->setRelativeDeltaCallback(nullptr);
     }
+    if (m_blankWidget) {
+        m_blankWidget->update();
+    }
 }
 
 void VideoForm::onFrame(int width, int height, uint8_t *dataY, uint8_t *dataU, uint8_t *dataV, int linesizeY, int linesizeU, int linesizeV)
@@ -886,6 +1063,9 @@ void VideoForm::staysOnTop(bool top)
 
 void VideoForm::mousePressEvent(QMouseEvent *event)
 {
+    if (!hasFocus()) {
+        setFocus(Qt::MouseFocusReason);
+    }
     Recoil::RecoilEngine::instance().notifyMouseButton(event->button(), true);
     auto device = qsc::IDeviceManage::getInstance().getDevice(m_serial);
     if (event->button() == Qt::MiddleButton) {
@@ -1139,6 +1319,11 @@ void VideoForm::showEvent(QShowEvent *event)
         QTimer::singleShot(500, this, [this](){
             showToolForm(this->show_toolbar);
         });
+    }
+    if (m_noVideo) {
+        activateWindow();
+        raise();
+        setFocus();
     }
 }
 

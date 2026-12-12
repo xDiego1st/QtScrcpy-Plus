@@ -36,6 +36,7 @@ class EncoderPresetRegistry
 {
 public:
     static const QVector<EncoderPreset> &all();
+    static void refreshTranslations();
 };
 
 #endif // ENCODERPRESET_H

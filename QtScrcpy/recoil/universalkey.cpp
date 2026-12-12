@@ -1,4 +1,5 @@
 #include "universalkey.h"
+#include "i18n.h"
 
 #include <QHash>
 #include <QMetaEnum>
@@ -408,7 +409,7 @@ void KeyCaptureButton::startCapture()
     setProperty("btnRole", "primary");
     style()->unpolish(this);
     style()->polish(this);
-    setText(QStringLiteral("🎯 Tekan tombol..."));
+    setText(trPlus(QStringLiteral("🎯 Tekan tombol..."), QStringLiteral("🎯 Press any key...")));
     grabKeyboard();
     grabMouse();
 }

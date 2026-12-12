@@ -9,6 +9,7 @@
 #include "magneticwidget.h"
 
 class QGridLayout;
+class QLabel;
 class QPushButton;
 class QScrollArea;
 
@@ -77,6 +78,7 @@ private:
     QGridLayout *m_gridLayout = nullptr;
     QWidget *m_gridHost = nullptr;
     QScrollArea *m_scrollArea = nullptr;
+    QLabel *m_dragGrip = nullptr;
     QPushButton *m_nrtuiBtn = nullptr;
     QList<QPushButton *> m_orderedButtons;
     QPoint m_dragPosition;

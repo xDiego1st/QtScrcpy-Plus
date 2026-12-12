@@ -12,7 +12,7 @@
 
 // config
 #define COMMON_LANGUAGE_KEY "Language"
-#define COMMON_LANGUAGE_DEF "en_US"
+#define COMMON_LANGUAGE_DEF "id_ID"
 
 #define COMMON_TITLE_KEY "WindowTitle"
 #define COMMON_TITLE_DEF QCoreApplication::applicationName()
@@ -261,6 +261,7 @@ void Config::setUserBootConfig(const UserBootConfig &config)
     m_userData->setValue("StartApp", config.startApp);
     m_userData->setValue("GameScript", config.gameScript);
     m_userData->setValue(COMMON_AUTO_INSTALL_COMPANION_KEY, config.autoInstallCompanion);
+    m_userData->setValue("NoVideoControlOnly", config.noVideo);
     m_userData->endGroup();
     m_userData->sync();
 }
@@ -309,6 +310,7 @@ UserBootConfig Config::getUserBootConfig()
     config.startApp = m_userData->value("StartApp", "").toString();
     config.gameScript = m_userData->value("GameScript", "gameforpeace.json").toString();
     config.autoInstallCompanion = m_userData->value(COMMON_AUTO_INSTALL_COMPANION_KEY, COMMON_AUTO_INSTALL_COMPANION_DEF).toBool();
+    config.noVideo = m_userData->value("NoVideoControlOnly", false).toBool();
     m_userData->endGroup();
     return config;
 }

@@ -18,6 +18,7 @@ class Server : public QObject
     {
         SSS_NULL,
         SSS_PUSH,
+        SSS_QUERY_DISPLAY_SIZE,
         SSS_ENABLE_TUNNEL_REVERSE,
         SSS_ENABLE_TUNNEL_FORWARD,
         SSS_EXECUTE_SERVER,
@@ -63,6 +64,7 @@ public:
         QString displayImePolicy = "";
         bool keepActive = false;
         bool control = true;           // 安卓端是否接收键鼠控制
+        bool noVideo = false;          // No-Video / Control-Only Mode (video=false)
         qint32 scid = -1;             // 随机数，作为localsocket名字后缀，方便同时连接同一个设备多次
     };
 
@@ -88,6 +90,8 @@ protected:
 
 private:
     bool pushServer();
+    bool queryDisplaySize();
+    QSize parseDisplaySizeAndRotation(const QString &stdOut) const;
     bool enableTunnelReverse();
     bool disableTunnelReverse();
     bool enableTunnelForward();
@@ -96,6 +100,7 @@ private:
     bool connectTo();
     bool startServerByStep();
     bool readInfo(VideoSocket *videoSocket, QString &deviceName, QSize &size);
+    bool readDeviceNameOnly(QTcpSocket *socket, QString &deviceName);
     void startAcceptTimeoutTimer();
     void stopAcceptTimeoutTimer();
     void startConnectTimeoutTimer();

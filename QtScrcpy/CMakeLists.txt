@@ -239,6 +239,8 @@ source_group(companion FILES ${QC_COMPANION_SOURCES})
 set(QC_UTIL_SOURCES
     util/config.h
     util/config.cpp
+    util/i18n.h
+    util/i18n.cpp
     util/mousetap/mousetap.h
     util/mousetap/mousetap.cpp
     util/singleinstance.h

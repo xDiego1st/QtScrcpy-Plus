@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QThread>
 #include <QTimer>
 #include <QTimerEvent>
@@ -35,9 +36,13 @@ Server::Server(QObject *parent) : QObject(parent)
             }
         } else {
             m_controlSocket = tmp;
-            if (m_controlSocket && m_controlSocket->isValid()) {
+            bool ok = (m_controlSocket && m_controlSocket->isValid());
+            if (ok && m_params.noVideo) {
+                ok = readDeviceNameOnly(m_controlSocket, m_deviceName);
+            }
+            stopAcceptTimeoutTimer();
+            if (ok) {
                 // we don't need the server socket anymore
-                // just m_videoSocket is ok
                 m_serverSocket.close();
                 // we don't need the adb tunnel anymore
                 disableTunnelReverse();
@@ -47,7 +52,6 @@ Server::Server(QObject *parent) : QObject(parent)
                 stop();
                 emit serverStarted(false);
             }
-            stopAcceptTimeoutTimer();
         }
     });
 }
@@ -61,6 +65,69 @@ bool Server::pushServer()
     }
     m_workProcess.push(m_params.serial, m_params.serverLocalPath, m_params.serverRemotePath);
     return true;
+}
+
+bool Server::queryDisplaySize()
+{
+    if (m_workProcess.isRuning()) {
+        m_workProcess.kill();
+    }
+    QStringList args;
+    args << "shell"
+         << "wm size; dumpsys input 2>/dev/null | grep -E 'SurfaceOrientation|Viewport INTERNAL'; dumpsys display 2>/dev/null | grep -m 1 'mCurrentOrientation'; true";
+    m_workProcess.execute(m_params.serial, args);
+    return true;
+}
+
+QSize Server::parseDisplaySizeAndRotation(const QString &stdOut) const
+{
+    int baseW = 0;
+    int baseH = 0;
+
+    static const QRegularExpression overrideRe(QStringLiteral("Override size:\\s*(\\d+)\\s*x\\s*(\\d+)"));
+    static const QRegularExpression physicalRe(QStringLiteral("Physical size:\\s*(\\d+)\\s*x\\s*(\\d+)"));
+
+    QRegularExpressionMatch m = overrideRe.match(stdOut);
+    if (m.hasMatch()) {
+        baseW = m.captured(1).toInt();
+        baseH = m.captured(2).toInt();
+    }
+    if (baseW <= 0 || baseH <= 0) {
+        m = physicalRe.match(stdOut);
+        if (m.hasMatch()) {
+            baseW = m.captured(1).toInt();
+            baseH = m.captured(2).toInt();
+        }
+    }
+    if (baseW <= 0 || baseH <= 0) {
+        baseW = 1080;
+        baseH = 2400;
+    }
+
+    if (m_params.captureOrientationLock == 1) {
+        const bool wantLandscape = (m_params.captureOrientation == 90 || m_params.captureOrientation == 270);
+        const int lo = qMin(baseW, baseH);
+        const int hi = qMax(baseW, baseH);
+        return wantLandscape ? QSize(hi, lo) : QSize(lo, hi);
+    }
+
+    int rotation = -1;
+    static const QRegularExpression viewportRotRe(QStringLiteral("Viewport INTERNAL:[^\\n]*orientation=(\\d)"));
+    static const QRegularExpression surfRotRe(QStringLiteral("SurfaceOrientation:\\s*(\\d)"));
+    static const QRegularExpression dispRotRe(QStringLiteral("mCurrentOrientation=(\\d)"));
+
+    if ((m = viewportRotRe.match(stdOut)).hasMatch()) {
+        rotation = m.captured(1).toInt();
+    } else if ((m = surfRotRe.match(stdOut)).hasMatch()) {
+        rotation = m.captured(1).toInt();
+    } else if ((m = dispRotRe.match(stdOut)).hasMatch()) {
+        rotation = m.captured(1).toInt();
+    }
+
+    if (rotation == 1 || rotation == 3) {
+        return QSize(baseH, baseW);
+    }
+    return QSize(baseW, baseH);
 }
 
 bool Server::enableTunnelReverse()
@@ -137,6 +204,34 @@ bool Server::execute()
         args << "/"; // unused;
     args << "com.genymobile.scrcpy.Server";
     args << m_params.serverVersion;
+
+    if (m_params.noVideo) {
+        args << "video=false";
+        args << "audio=false";
+        if (!m_params.logLevel.isEmpty()) {
+            args << QString("log_level=%1").arg(m_params.logLevel);
+        }
+        if (m_tunnelForward) {
+            args << QString("tunnel_forward=true");
+        }
+        if (m_params.displayId > 0) {
+            args << QString("display_id=%1").arg(m_params.displayId);
+        }
+        if (!m_params.control) {
+            args << QString("control=false");
+        }
+        if (m_params.stayAwake) {
+            args << QString("stay_awake=true");
+        }
+        if (m_params.keepActive) {
+            args << "keep_active=true";
+        }
+        if (-1 != m_params.scid) {
+            args << QString("scid=%1").arg(m_params.scid, 8, 16, QChar('0'));
+        }
+        m_serverProcess.execute(m_params.serial, args);
+        return true;
+    }
 
     args << QString("video_bit_rate=%1").arg(QString::number(m_params.bitRate));
     const bool cameraMode = m_params.videoSource == qsc::VIDEO_SOURCE_CAMERA;
@@ -261,6 +356,11 @@ bool Server::execute()
 bool Server::start(Server::ServerParams params)
 {
     m_params = params;
+    m_tunnelForward = false;
+    m_deviceName.clear();
+    m_deviceSize = QSize();
+    m_videoSocket = Q_NULLPTR;
+    m_controlSocket = Q_NULLPTR;
     m_serverStartStep = SSS_PUSH;
     return startServerByStep();
 }
@@ -272,8 +372,10 @@ bool Server::connectTo()
         return false;
     }
 
-    if (!m_tunnelForward && !m_videoSocket) {
-        startAcceptTimeoutTimer();
+    if (!m_tunnelForward) {
+        if (!m_controlSocket) {
+            startAcceptTimeoutTimer();
+        }
         return true;
     }
 
@@ -348,6 +450,9 @@ bool Server::startServerByStep()
         case SSS_PUSH:
             stepSuccess = pushServer();
             break;
+        case SSS_QUERY_DISPLAY_SIZE:
+            stepSuccess = queryDisplaySize();
+            break;
         case SSS_ENABLE_TUNNEL_REVERSE:
             stepSuccess = enableTunnelReverse();
             break;
@@ -398,6 +503,32 @@ bool Server::readInfo(VideoSocket *videoSocket, QString &deviceName, QSize &size
     return true;
 }
 
+bool Server::readDeviceNameOnly(QTcpSocket *socket, QString &deviceName)
+{
+    if (!socket) {
+        return false;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    unsigned char buf[DEVICE_NAME_FIELD_LENGTH];
+    while (socket->bytesAvailable() < DEVICE_NAME_FIELD_LENGTH) {
+        socket->waitForReadyRead(300);
+        if (timer.elapsed() > 3000) {
+            qInfo("readDeviceNameOnly timeout");
+            return false;
+        }
+    }
+
+    qint64 len = socket->read(reinterpret_cast<char *>(buf), DEVICE_NAME_FIELD_LENGTH);
+    if (len < DEVICE_NAME_FIELD_LENGTH) {
+        qInfo("Could not retrieve control-only device name");
+        return false;
+    }
+    buf[DEVICE_NAME_FIELD_LENGTH - 1] = '\0';
+    deviceName = QString::fromUtf8(reinterpret_cast<const char *>(buf));
+    return true;
+}
+
 void Server::startAcceptTimeoutTimer()
 {
     stopAcceptTimeoutTimer();
@@ -435,6 +566,52 @@ void Server::onConnectTimer()
     QString deviceName;
     QSize deviceSize;
     bool success = false;
+
+    if (m_params.noVideo) {
+        QTcpSocket *controlSocket = new QTcpSocket();
+        controlSocket->connectToHost(QHostAddress::LocalHost, m_params.localPort);
+        if (!controlSocket->waitForConnected(1000)) {
+            m_connectCount = MAX_CONNECT_COUNT;
+            qWarning("control socket (no-video) connect to server failed");
+        } else if (QTcpSocket::ConnectedState == controlSocket->state()) {
+            controlSocket->waitForReadyRead(1000);
+            // In tunnel_forward + video=false mode, controlSocket is the first socket and receives 1 dummy byte + 64B device meta.
+            QByteArray data = controlSocket->read(1);
+            if (!data.isEmpty() && readDeviceNameOnly(controlSocket, deviceName)) {
+                success = true;
+            } else {
+                qWarning("control socket (no-video) read device info failed, try again");
+            }
+        } else {
+            qWarning("control socket (no-video) invalid state");
+            m_connectCount = MAX_CONNECT_COUNT;
+        }
+
+        if (success) {
+            stopConnectTimeoutTimer();
+            m_controlSocket = controlSocket;
+            m_controlSocket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+            disableTunnelForward();
+            m_tunnelEnabled = false;
+            m_restartCount = 0;
+            emit serverStarted(true, deviceName, m_deviceSize);
+            return;
+        }
+
+        controlSocket->deleteLater();
+        if (MAX_CONNECT_COUNT <= m_connectCount++) {
+            stopConnectTimeoutTimer();
+            stop();
+            if (MAX_RESTART_COUNT > m_restartCount++) {
+                qWarning("restart server auto (no-video)");
+                start(m_params);
+            } else {
+                m_restartCount = 0;
+                emit serverStarted(false);
+            }
+        }
+        return;
+    }
 
     VideoSocket *videoSocket = new VideoSocket();
     QTcpSocket *controlSocket = new QTcpSocket();
@@ -517,7 +694,9 @@ void Server::onWorkProcessResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
             switch (m_serverStartStep) {
             case SSS_PUSH:
                 if (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult) {
-                    if (m_params.useReverse) {
+                    if (m_params.noVideo) {
+                        m_serverStartStep = SSS_QUERY_DISPLAY_SIZE;
+                    } else if (m_params.useReverse) {
                         m_serverStartStep = SSS_ENABLE_TUNNEL_REVERSE;
                     } else {
                         m_tunnelForward = true;
@@ -530,6 +709,24 @@ void Server::onWorkProcessResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
                     emit serverStarted(false);
                 }
                 break;
+            case SSS_QUERY_DISPLAY_SIZE:
+                if (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult) {
+                    m_deviceSize = parseDisplaySizeAndRotation(m_workProcess.getStdOut());
+                    qInfo() << "[No-Video] Initial Android display resolution:" << m_deviceSize;
+                } else if (qsc::AdbProcess::AER_SUCCESS_START != processResult) {
+                    m_deviceSize = parseDisplaySizeAndRotation(QString());
+                    qWarning() << "[No-Video] wm size probe failed; falling back to" << m_deviceSize;
+                }
+                if (qsc::AdbProcess::AER_SUCCESS_START != processResult) {
+                    if (m_params.useReverse) {
+                        m_serverStartStep = SSS_ENABLE_TUNNEL_REVERSE;
+                    } else {
+                        m_tunnelForward = true;
+                        m_serverStartStep = SSS_ENABLE_TUNNEL_FORWARD;
+                    }
+                    startServerByStep();
+                }
+                break;
             case SSS_ENABLE_TUNNEL_REVERSE:
                 if (qsc::AdbProcess::AER_SUCCESS_EXEC == processResult) {
                     // At the application level, the device part is "the server" because it
@@ -537,7 +734,8 @@ void Server::onWorkProcessResult(qsc::AdbProcess::ADB_EXEC_RESULT processResult)
                     // client listens and the server connects to the client. That way, the
                     // client can listen before starting the server app, so there is no need to
                     // try to connect until the server socket is listening on the device.
-                    m_serverSocket.setMaxPendingConnections(2);
+                    m_serverSocket.setVideoSocketEnabled(!m_params.noVideo);
+                    m_serverSocket.setMaxPendingConnections(m_params.noVideo ? 1 : 2);
                     if (!m_serverSocket.listen(QHostAddress::LocalHost, m_params.localPort)) {
                         qCritical() << QString("Could not listen on port %1").arg(m_params.localPort).toStdString().c_str();
                         m_serverStartStep = SSS_NULL;

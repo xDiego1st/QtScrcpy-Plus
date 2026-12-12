@@ -1,17 +1,19 @@
 #include "presetconfigdialog.h"
+#include "i18n.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 PresetConfigDialog::PresetConfigDialog(const EncoderPreset &preset, QWidget *parent)
     : QDialog(parent)
     , m_preset(preset)
 {
-    setWindowTitle(preset.displayName + QStringLiteral(" ") + tr("Settings"));
+    setWindowTitle(preset.displayName + QStringLiteral(" — ") + trPlus(QStringLiteral("Pengaturan"), QStringLiteral("Settings")));
     setMinimumWidth(420);
 
     auto *mainLayout = new QVBoxLayout(this);
@@ -24,10 +26,10 @@ PresetConfigDialog::PresetConfigDialog(const EncoderPreset &preset, QWidget *par
     mainLayout->addWidget(warningLabel);
 
     // --- Encoder level group ---
-    auto *levelGroup = new QGroupBox(tr("Encoding Optimization Level"), this);
+    auto *levelGroup = new QGroupBox(trPlus(QStringLiteral("Tingkat Optimasi Encoding"), QStringLiteral("Encoding Optimization Level")), this);
     auto *levelLayout = new QGridLayout(levelGroup);
 
-    auto *levelLabel = new QLabel(tr("Profile:"), this);
+    auto *levelLabel = new QLabel(trPlus(QStringLiteral("Profil:"), QStringLiteral("Profile:")), this);
     m_levelBox = new QComboBox(this);
 
     for (int i = 0; i < preset.levelCount(); ++i) {
@@ -61,6 +63,9 @@ PresetConfigDialog::PresetConfigDialog(const EncoderPreset &preset, QWidget *par
 
     // --- Close button ---
     auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (QPushButton *closeBtn = buttonBox->button(QDialogButtonBox::Close)) {
+        closeBtn->setText(trPlus(QStringLiteral("Tutup"), QStringLiteral("Close")));
+    }
     connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::close);
     mainLayout->addWidget(buttonBox);
 }

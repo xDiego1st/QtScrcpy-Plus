@@ -2,7 +2,9 @@
 #define RECOILSTUDIOWIDGET_H
 
 #include <QMap>
+#include <QVector>
 #include <QWidget>
+#include <functional>
 
 #include "recoilconfig.h"
 #include "recoilmodels.h"
@@ -34,6 +36,7 @@ public:
     QString activePresetName() const;
     QString configPath() const { return m_store.configFilePath(); }
     void setPoppedOutState(bool poppedOut);
+    void retranslateUi();
 
 signals:
     void statusLogRequested(const QString &msg);
@@ -48,6 +51,7 @@ private slots:
 
 private:
     void buildUi();
+    void bindI18n(std::function<void()> updater);
     void refreshPresetList(const QString &selectName = QString());
     void loadPresetIntoEditor(const RecoilPreset &preset);
     RecoilPreset readPresetFromEditor() const;
@@ -65,6 +69,8 @@ private:
     QString m_currentPresetName;
     QString m_activeKeymapFile;
     bool m_updatingUi = false;
+    bool m_isPoppedOut = false;
+    QVector<std::function<void()>> m_i18nUpdaters;
 
     // Top bar
     QPushButton *m_armBtn = nullptr;

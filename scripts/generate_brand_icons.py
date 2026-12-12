@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RES_DIR = ROOT / "QtScrcpy" / "res"
 ANDROID_RES = ROOT / "android-companion" / "res"
 DOCS_IMG = ROOT / "docs" / "image"
+VERSION = (ROOT / "QtScrcpy" / "appversion").read_text(encoding="utf-8").strip()
 
 
 def rgba(r: int, g: int, b: int, a: float = 1.0):
@@ -266,6 +267,13 @@ def write_ico_from_pngs(png_by_size: dict[int, bytes], out_path: Path) -> None:
     out_path.write_bytes(header + entries + blobs)
 
 
+def measure_text_ns(text: str, font_size: float, bold: bool) -> float:
+    font = AppKit.NSFont.boldSystemFontOfSize_(font_size) if bold else AppKit.NSFont.systemFontOfSize_(font_size)
+    ns_str = AppKit.NSString.stringWithString_(text)
+    sz = ns_str.sizeWithAttributes_({AppKit.NSFontAttributeName: font})
+    return float(sz.width)
+
+
 def draw_text_ns(ctx, text: str, x: float, y: float, font_size: float, bold: bool, r: int, g: int, b: int, a: float = 1.0):
     ns_ctx = AppKit.NSGraphicsContext.graphicsContextWithCGContext_flipped_(ctx, False)
     AppKit.NSGraphicsContext.saveGraphicsState()
@@ -322,8 +330,10 @@ def render_brand_banner(out_path: Path) -> None:
     Quartz.CGContextStrokePath(ctx)
     draw_emblem_core(ctx, cs, 188, 180, 200)
 
-    # Version pill
-    pill = rounded_rect_path(344, 246, 232, 34, 17)
+    # Version pill (auto-synced with QtScrcpy/appversion)
+    ver_label = f"v{VERSION}  •  by xDiego1st"
+    pill_w = measure_text_ns(ver_label, 15, True) + 44.0
+    pill = rounded_rect_path(344, 246, pill_w, 34, 17)
     Quartz.CGContextAddPath(ctx, pill)
     Quartz.CGContextSetFillColorWithColor(ctx, rgba(20, 42, 66, 0.92))
     Quartz.CGContextFillPath(ctx)
@@ -331,32 +341,34 @@ def render_brand_banner(out_path: Path) -> None:
     Quartz.CGContextSetStrokeColorWithColor(ctx, rgba(56, 189, 248, 0.65))
     Quartz.CGContextSetLineWidth(ctx, 1.4)
     Quartz.CGContextStrokePath(ctx)
-    draw_text_ns(ctx, "v1.2.0  •  by xDiego1st", 368, 253, 15, True, 56, 189, 248)
+    draw_text_ns(ctx, ver_label, 344 + 22, 253, 15, True, 56, 189, 248)
 
     # Main Title
     draw_text_ns(ctx, "QtScrcpy Plus", 342, 168, 62, True, 241, 245, 249)
     draw_text_ns(
         ctx,
-        "All-in-One Low-Latency Android Gaming Mirror, Mouse Macro Studio & 16:9 Keymap Radar",
+        "All-in-One Android Gaming Mirror, Hybrid Mouse Macro, 16:9 Keymap Radar & Control-Only Hub",
         345,
         130,
-        20,
+        18.5,
         False,
         148,
         163,
         184,
     )
 
-    # Feature chips row
+    # Feature chips row (exact NSString width measurement so all 5 fit cleanly inside 1280px)
     chips = [
         ("⚡ Hybrid Mouse Macro", (56, 189, 248)),
         ("🎯 16:9 Keymap Radar", (52, 211, 153)),
-        ("📱 Companion USB Sync", (56, 189, 248)),
-        ("🍎 VideoToolbox + Metal", (52, 211, 153)),
+        ("🎮 No-Video Control", (56, 189, 248)),
+        ("🇮🇩/🇬🇧 Live ID & EN", (52, 211, 153)),
+        ("🍎 VideoToolbox Metal", (56, 189, 248)),
     ]
     cx_pos = 345.0
     for label, (cr, cg, cb) in chips:
-        cw = len(label) * 8.4 + 28.0
+        tw = measure_text_ns(label, 12.8, True)
+        cw = tw + 24.0
         cp = rounded_rect_path(cx_pos, 68, cw, 34, 17)
         Quartz.CGContextAddPath(ctx, cp)
         Quartz.CGContextSetFillColorWithColor(ctx, rgba(19, 28, 45, 0.95))
@@ -365,8 +377,8 @@ def render_brand_banner(out_path: Path) -> None:
         Quartz.CGContextSetStrokeColorWithColor(ctx, rgba(cr, cg, cb, 0.55))
         Quartz.CGContextSetLineWidth(ctx, 1.2)
         Quartz.CGContextStrokePath(ctx)
-        draw_text_ns(ctx, label, cx_pos + 14, 76, 13.5, True, cr, cg, cb)
-        cx_pos += cw + 12.0
+        draw_text_ns(ctx, label, cx_pos + 12.0, 76.5, 12.8, True, cr, cg, cb)
+        cx_pos += cw + 10.0
 
     # Outer accent border
     Quartz.CGContextRestoreGState(ctx)

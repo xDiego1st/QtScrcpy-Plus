@@ -9,6 +9,8 @@
 #include <QListWidget>
 #include <QSet>
 #include <QTimer>
+#include <QVector>
+#include <functional>
 
 
 #include "adbprocess.h"
@@ -54,6 +56,7 @@ public:
     void bringToFront();
     void openNrtuiStudio(bool popOut = false);
     void toggleNrtuiPopOut();
+    bool exportDocumentationScreenshots(const QString &outDir);
 
 private slots:
     void onDeviceConnected(bool success, const QString& serial, const QString& deviceName, const QSize& size);
@@ -111,10 +114,13 @@ private:
     const QString &getServerPath();
     void initAdvancedConfigUi(QWidget *parent);
     void loadAdvancedConfig();
-    void saveAdvancedConfig();
+    void saveAdvancedConfig(bool silent = false);
+    void bindI18n(std::function<void()> updater);
+    void retranslateUi();
     void openUserDirectory(const QString &path);
     void refreshApps();
     void updateVideoSourceUi();
+    void updateNoVideoModeUi();
     void initAdvancedDisplayUi();
     void updateAdvancedDisplayUi();
     void loadIpHistory();
@@ -159,7 +165,7 @@ private:
     QPointer<qsc::IDevice> findActiveGameDevice() const;
 
 protected:
-    void closeEvent(QCloseEvent *event);
+    void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -216,6 +222,12 @@ private:
 
     // QtScrcpy Plus: Native No-Recoil Studio + Companion Auto-Installer & Sync Bridge
     QTabWidget *m_configTabs = nullptr;
+    QWidget *m_generalPage = nullptr;
+    QWidget *m_displayPage = nullptr;
+    QWidget *m_keymapPage = nullptr;
+    QWidget *m_mobilePage = nullptr;
+    QWidget *m_advancedPage = nullptr;
+    QVector<std::function<void()>> m_i18nUpdaters;
     QMenuBar *m_appMenuBar = nullptr;
     QPointer<QDialog> m_nrtuiFloatingWindow;
     Recoil::RecoilStudioWidget *m_recoilStudio = nullptr;
@@ -227,6 +239,8 @@ private:
     QLabel *m_doctorCompanionBadge = nullptr;
     QLabel *m_doctorTunnelBadge = nullptr;
     QCheckBox *m_autoInstallCompanionCheck = nullptr;
+    QCheckBox *m_noVideoCheck = nullptr;
+    QLabel *m_noVideoDisplayBanner = nullptr;
     QProgressBar *m_companionProgressBar = nullptr;
     QLabel *m_companionStageLabel = nullptr;
     QPushButton *m_installCompanionBtn = nullptr;
